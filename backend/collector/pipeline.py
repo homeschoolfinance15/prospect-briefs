@@ -1,4 +1,5 @@
-"""Phase 1 orchestration: catalog -> storefront (with a sample product URL from the catalog).
+"""Phase 1 orchestration: catalog -> storefront (with a sample product URL from the catalog) -> ad
+activity (Meta Ad Library, Google Ads Transparency Center). One browser at a time.
 
 Every collector is additionally wrapped in a timeout + try/except here, so one failure only ever
 produces a data gap, never a crashed pipeline.
@@ -13,10 +14,11 @@ import math
 import time
 from typing import Any, Awaitable, Callable, TypeVar
 
-from schemas import CatalogSignals, DerivedMetrics, RawSignals, StorefrontSignals
+from schemas import AdActivity, CatalogSignals, DerivedMetrics, RawSignals, StorefrontSignals
 
+from .ads import collect_ad_activity, summary_line
 from .catalog import collect_catalog
-from .common import normalize_domain, short_error
+from .common import env_bool, normalize_domain, short_error
 from .storefront import attribution_hints, collect_storefront
 
 log = logging.getLogger(__name__)
@@ -24,7 +26,7 @@ log = logging.getLogger(__name__)
 # step, status ("running" | "done" | "failed"), human-readable message
 ProgressFn = Callable[[str, str, str], Any]
 
-STEP_TIMEOUTS_S = {"catalog": 200.0, "storefront": 150.0}
+STEP_TIMEOUTS_S = {"catalog": 200.0, "storefront": 150.0, "ads": 180.0}
 
 M = TypeVar("M")
 
@@ -35,6 +37,7 @@ async def collect_raw_signals(
     *,
     collection_mode: str = "local_full",
     progress: ProgressFn | None = None,
+    ad_activity: bool | None = None,
 ) -> RawSignals:
     brand = (brand_name or "").strip()
     host = normalize_domain(domain)  # raises ValueError on garbage input (validated by callers)
@@ -71,6 +74,16 @@ async def collect_raw_signals(
 
     catalog, storefront = await catalog_then_storefront()
 
+    ads: AdActivity | None = None
+    if ad_activity if ad_activity is not None else env_bool("COLLECT_AD_ACTIVITY", True):
+        await emit("ads", "running", "Ad activity: Meta Ad Library, then Google Ads Transparency Center")
+        ads_domain = catalog.resolved_domain or storefront.final_domain or host
+        ads = await _guard("ads", collect_ad_activity(brand, ads_domain), STEP_TIMEOUTS_S["ads"], AdActivity)
+        ok = ads.meta.status != "unavailable" or ads.google.status != "unavailable"
+        await emit("ads", "done" if ok else "failed", summary_line(ads))
+    else:
+        await emit("ads", "skipped", "Ad activity skipped")
+
     raw = RawSignals(
         brand_name=brand,
         input_domain=host,
@@ -79,11 +92,13 @@ async def collect_raw_signals(
         catalog=catalog,
         storefront=storefront,
         derived=compute_derived(catalog, storefront),
+        ad_activity=ads,
     )
-    raw.data_gaps = [*catalog.data_gaps, *storefront.data_gaps]
+    raw.data_gaps = [*catalog.data_gaps, *storefront.data_gaps, *(ads.data_gaps if ads else [])]
     raw.durations_s = {
         "catalog": catalog.duration_s or 0.0,
         "storefront": storefront.duration_s or 0.0,
+        **({"ads": ads.duration_s or 0.0} if ads else {}),
         "total": round(time.monotonic() - t0, 2),
     }
     return raw

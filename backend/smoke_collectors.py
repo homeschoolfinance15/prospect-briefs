@@ -3,6 +3,7 @@
     python smoke_collectors.py --domain drinkspylt.com
     python smoke_collectors.py --domain brand.com --start-tier 2      # force the sitemap path
     python smoke_collectors.py --domain brand.com --only catalog
+    python smoke_collectors.py --domain graza.co --brand Graza --only ads   # Meta Ad Library + Google Ads Transparency
 
 Prints a compact summary (nothing is written to disk). Add --json to dump the full payload.
 """
@@ -18,6 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from collector import collect_catalog, collect_storefront
+from collector.ads import collect_ad_activity, summary_line
 
 HERE = Path(__file__).resolve().parent
 
@@ -25,13 +27,27 @@ HERE = Path(__file__).resolve().parent
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--domain", required=True)
-    ap.add_argument("--only", choices=["catalog", "storefront"])
+    ap.add_argument("--only", choices=["catalog", "storefront", "ads"])
+    ap.add_argument("--brand", help="Brand name for the ad-library search (default: the domain's first label)")
     ap.add_argument("--start-tier", type=int, default=1, choices=[1, 2, 3])
     ap.add_argument("--product-url", help="Override the sample product URL passed to the storefront collector")
     ap.add_argument("--json", action="store_true", help="Print the full JSON payload")
     args = ap.parse_args()
 
     out: dict = {"domain": args.domain}
+    if args.only == "ads":
+        ads = await collect_ad_activity(args.brand or args.domain.split(".")[0], args.domain)
+        if args.json:
+            print(json.dumps(ads.model_dump(), indent=2, default=str))
+        print(f"\n=== {args.domain}\n[ads] {summary_line(ads)} ({ads.duration_s}s)")
+        m = ads.meta
+        print(f"   meta: page={m.page_name} ({m.page_id}) match={m.page_match!r}")
+        print(f"   meta: landing={m.landing_split} formats={m.formats} offers={m.offers} median_days={m.median_days_running}")
+        g = ads.google
+        print(f"   google: {g.ad_count_text} formats={g.formats} platforms={g.platforms} approx={g.approximate} last_shown={g.last_shown}")
+        for gap in ads.data_gaps:
+            print(f"   gap: {gap}")
+        return
     sample_url = args.product_url
     if args.only != "storefront":
         catalog = await collect_catalog(args.domain, start_tier=args.start_tier)

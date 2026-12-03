@@ -1,5 +1,5 @@
 import { errorText, maybeAnalyze, readJson } from "@/lib/api";
-import { chooseSlug, storageSource, upsertBrief } from "@/lib/briefs";
+import { chooseSlug, storageSource, upsertBrief, withSavedAdActivity } from "@/lib/briefs";
 import { collectRawSignals } from "@/lib/collect/pipeline";
 import { normalizeDomain } from "@/lib/collect/util";
 import type { LlmOverride } from "@/lib/analyze";
@@ -34,7 +34,9 @@ export async function POST(req: Request): Promise<Response> {
       };
       const ping = setInterval(() => send({ type: "ping" }), 10_000);
       try {
-        const raw = await collectRawSignals(brand, host, (step, status, message) => send({ type: "step", step, status, message }));
+        const raw = await withSavedAdActivity(
+          await collectRawSignals(brand, host, (step, status, message) => send({ type: "step", step, status, message })),
+        );
         if (runAnalysis) send({ type: "step", step: "analysis", status: "running", message: "Writing the AI verdict" });
         const analysis = await maybeAnalyze(raw, llm, runAnalysis, 57_000 - (Date.now() - started));
         send({

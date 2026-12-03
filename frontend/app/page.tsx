@@ -105,10 +105,15 @@ function BriefCard({ b }: { b: BriefSummary }) {
             ? b.ad_channels.length
               ? `Tags: ${b.ad_channels.join(", ")}`
               : "No ad-platform tags found"
-            : "Browser scan (no channel data)"}
+            : "Browser deep scan"}
         </p>
         {amazon !== null && amazon !== undefined ? (
           <p className="mt-1 text-sm text-muted">Amazon signals: {amazon}</p>
+        ) : null}
+        {b.meta_active_ads !== null && b.meta_active_ads !== undefined ? (
+          <p className="mt-1 truncate text-sm text-muted">
+            Meta: {num(b.meta_active_ads)} active ads{b.google_ads ? ` · Google: ${b.google_ads}` : ""}
+          </p>
         ) : null}
         <div className="mt-4 flex items-center justify-between text-xs text-subtle">
           <span>{b.maturity_stage?.replace(/^Stage \d: /, "") ?? ""}</span>

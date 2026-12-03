@@ -76,6 +76,7 @@ class GenerateRequest(BaseModel):
     domain: str = Field(min_length=3, max_length=255)
     llm: LLMOverride | None = None
     run_analysis: bool = True
+    ad_activity: bool | None = None  # default: COLLECT_AD_ACTIVITY (true)
 
     @field_validator("brand_name")
     @classmethod
@@ -152,7 +153,12 @@ async def delete_brief(slug: str) -> dict[str, Any]:
 @app.post("/api/briefs/generate")
 async def generate(req: GenerateRequest) -> dict[str, Any]:
     return await generate_and_save(
-        req.brand_name, req.domain, collection_mode=COLLECTION_MODE, llm=req.llm, run_analysis=req.run_analysis
+        req.brand_name,
+        req.domain,
+        collection_mode=COLLECTION_MODE,
+        llm=req.llm,
+        run_analysis=req.run_analysis,
+        ad_activity=req.ad_activity,
     )
 
 
@@ -174,6 +180,7 @@ async def generate_stream(req: GenerateRequest) -> StreamingResponse:
                 llm=req.llm,
                 run_analysis=req.run_analysis,
                 progress=progress,
+                ad_activity=req.ad_activity,
             )
             await queue.put({"type": "result", **result})
         except Exception as exc:

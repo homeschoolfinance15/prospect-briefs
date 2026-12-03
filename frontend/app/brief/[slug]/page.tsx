@@ -7,8 +7,9 @@ import type { SiteInputs } from "@/lib/roas";
 import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
 import { getBrief } from "@/lib/briefs";
 import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
+import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActive } from "@/lib/ad-activity";
 import { briefToMarkdown } from "@/lib/markdown";
-import { hasBrief, vendorsOf, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
+import { hasBrief, vendorsOf, type AdActivity, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
 
 const isHttp = (raw: RawSignals) => raw.collector === "http-v1";
 
@@ -38,6 +39,7 @@ export default async function BriefPage({ params }: { params: Promise<{ slug: st
       <Verdict slug={record.slug} brief={brief} />
       <KeyNumbers raw={raw} />
       <AmazonChannels raw={raw} />
+      <AdActivitySection record={record} />
       <ProfitSignals raw={raw} brief={brief} />
       <BreakEven slug={record.slug} site={siteInputs(raw)} />
       <Tracking raw={raw} brief={brief} />
@@ -69,7 +71,7 @@ function siteInputs(raw: RawSignals): SiteInputs {
 
 function BreakEven({ slug, site }: { slug: string; site: SiteInputs }) {
   return (
-    <Section n={3} title="Break-even ROAS" lede="What ROAS the median order needs to break even, at assumptions you set. Calculated in your browser.">
+    <Section n={4} title="Break-even ROAS" lede="What ROAS the median order needs to break even, at assumptions you set. Calculated in your browser.">
       <RoasCalculator slug={slug} site={site} />
     </Section>
   );
@@ -327,7 +329,290 @@ function AmazonChannels({ raw }: { raw: RawSignals }) {
 }
 
 // --------------------------------------------------------------------------- //
-// 02 Profit signals
+// 02 Ad activity (deep scan only)
+// --------------------------------------------------------------------------- //
+const AD_LEDE = "Ads in the public Meta Ad Library and Google Ads Transparency Center (US). Counts are a proxy for activity: neither library shows spend for these ads.";
+
+function AdActivitySection({ record }: { record: BriefRecord }) {
+  const raw = record.raw_signals;
+  const a = raw.ad_activity;
+  if (!a) {
+    return (
+      <Section n={2} title="Ad activity" lede={AD_LEDE}>
+        <Notice>
+          Ad activity: available in the deep scan. Public ad libraries need a real browser, so{" "}
+          {isHttp(raw) ? "this HTTP scan doesn't read them" : "this brief (made before the ad-library step existed) doesn't include them"}. Run{" "}
+          <code className="rounded bg-sunken px-1 py-px font-mono text-xs break-all">
+            python run_local.py --brand &quot;{record.brand_name}&quot; --domain {record.domain}
+          </code>{" "}
+          in <code className="font-mono text-xs">backend/</code> with the same storage to add it.
+        </Notice>
+      </Section>
+    );
+  }
+  const facts = adFacts(raw);
+  return (
+    <Section
+      n={2}
+      title="Ad activity"
+      lede={AD_LEDE}
+      right={
+        <span className="text-xs text-subtle">
+          Collected {longDate(a.collected_at)}
+          {raw.ad_activity_from && raw.ad_activity_from.slug !== record.slug ? (
+            <>
+              {" "}
+              by the{" "}
+              <Link href={`/brief/${raw.ad_activity_from.slug}`} className="text-accent hover:underline">
+                deep scan
+              </Link>
+            </>
+          ) : null}
+        </span>
+      }
+    >
+      <Card className="p-5">
+        <ul className="space-y-1.5 text-[15px]">
+          {facts.map((f) => (
+            <li key={f} className="flex gap-2">
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span className="min-w-0">{f}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <MetaAdsCard a={a} />
+        <GoogleAdsCard a={a} />
+      </div>
+      <LongestRunning a={a} />
+    </Section>
+  );
+}
+
+function CardHead({ title, href, linkText }: { title: string; href: string | null; linkText: string }) {
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-2">
+      <div className="text-sm font-semibold">{title}</div>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-accent hover:underline">
+          {linkText} ↗
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+function MiniRow({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
+      <span className="text-muted">{label}</span>
+      <span className="text-right tabular-nums">
+        <span className="font-medium">{value}</span>
+        {sub ? <span className="ml-1 text-xs text-subtle">{sub}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function Bars({ rows }: { rows: { label: string; count: number }[] }) {
+  const total = rows.reduce((t, r) => t + r.count, 0);
+  if (!total) return <p className="text-sm text-subtle">None.</p>;
+  return (
+    <div className="space-y-1.5">
+      {rows.map((r) => (
+        <div key={r.label} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-2 text-xs">
+          <span className="truncate text-muted">{r.label}</span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-sunken">
+            <span className="block h-full rounded-full bg-accent" style={{ width: `${(100 * r.count) / total}%` }} />
+          </span>
+          <span className="w-16 text-right tabular-nums text-muted">
+            {r.count} · {Math.round((100 * r.count) / total)}%
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SubHead({ children }: { children: ReactNode }) {
+  return <div className="mb-1.5 mt-4 text-xs font-medium text-subtle">{children}</div>;
+}
+
+function MetaAdsCard({ a }: { a: AdActivity }) {
+  const m = a.meta;
+  const active = metaActive(m);
+  const ok = m.outcome === "page_found" || m.outcome === "advertiser_cards_only";
+  return (
+    <Card className="min-w-0 p-5">
+      <CardHead title="Meta Ad Library" href={m.library_url} linkText="Open in Ad Library" />
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-4xl font-semibold tabular-nums tracking-tight">{active === null ? "—" : active.toLocaleString("en-US")}</span>
+        <span className="text-sm text-muted">active ads{m.active_ads_reported_text ? ` (Ad Library: "${m.active_ads_reported_text}")` : ""}</span>
+      </div>
+      {m.page_name ? (
+        <p className="mt-1 text-sm text-muted">
+          Page:{" "}
+          {m.page_url ? (
+            <a href={m.page_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
+              {m.page_name}
+            </a>
+          ) : (
+            <span className="font-medium text-fg">{m.page_name}</span>
+          )}{" "}
+          <span className="text-subtle">· {m.page_match}</span>
+        </p>
+      ) : null}
+      {m.other_matching_pages.length ? (
+        <p className="mt-1 text-xs text-subtle">Other pages matching the name or domain (not counted): {m.other_matching_pages.join(", ")}</p>
+      ) : null}
+      {m.outcome === "advertiser_cards_only" ? (
+        <p className="mt-2 text-xs text-warn">Page view unavailable; figures are from advertiser-matched cards in the search.</p>
+      ) : null}
+      {ok ? (
+        <>
+          <div className="mt-3 divide-y divide-line border-y border-line">
+            <MiniRow label="Started in the last 30 days" value={m.new_last_30d ?? "—"} sub={`of ${m.cards_parsed} parsed`} />
+            <MiniRow label="Median days running" value={m.median_days_running ?? "—"} sub={`of ${m.cards_parsed} parsed`} />
+          </div>
+          <SubHead>Days running</SubHead>
+          <Bars
+            rows={[
+              ["<30d", "Under 30"],
+              ["30-89d", "30–89"],
+              ["90-179d", "90–179"],
+              ["180d+", "180 or more"],
+            ].map(([k, label]) => ({ label, count: m.age_buckets[k] ?? 0 }))}
+          />
+          <SubHead>Where the ads link</SubHead>
+          <Bars rows={Object.entries(m.landing_split).filter(([, v]) => v).map(([k, v]) => ({ label: LANDING_LABEL[k] ?? k, count: v }))} />
+          {Object.keys(m.landing_domains).length ? (
+            <p className="mt-1.5 text-xs break-words text-subtle">
+              {Object.entries(m.landing_domains)
+                .map(([d, c]) => `${d} ${c}`)
+                .join(" · ")}
+            </p>
+          ) : null}
+          <SubHead>Formats</SubHead>
+          <Bars rows={Object.entries(m.formats).map(([k, v]) => ({ label: formatLabel(k), count: v }))} />
+          <SubHead>Offer terms in ad copy</SubHead>
+          {Object.keys(m.offers).length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(m.offers).map(([k, v]) => (
+                <Pill key={k} tone="warn">
+                  {k} · {v} {v === 1 ? "ad" : "ads"}
+                </Pill>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-subtle">None of the offer terms checked (% off, $ off, free shipping, BOGO, subscribe &amp; save, free gift, code, sale).</p>
+          )}
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-muted">
+          {m.outcome === "no_ads_found"
+            ? "No page whose name matches the brand, or whose ads link to its domain, has active US ads."
+            : (m.data_gaps[0]?.replace(/^ads: /, "") ?? "No data.")}
+        </p>
+      )}
+      {m.searches.length ? <p className="mt-4 border-t border-line pt-2 text-xs text-subtle">Searches: {m.searches.join(" · ")}</p> : null}
+      {m.notes.map((n) => (
+        <p key={n} className="mt-1 text-xs break-words text-subtle">
+          {n}
+        </p>
+      ))}
+    </Card>
+  );
+}
+
+function GoogleAdsCard({ a }: { a: AdActivity }) {
+  const g = a.google;
+  const ok = g.status === "ok";
+  return (
+    <Card className="min-w-0 p-5">
+      <CardHead title="Google Ads Transparency Center" href={g.url} linkText="Open in Transparency Center" />
+      {ok ? (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-4xl font-semibold tabular-nums tracking-tight">{googleTotal(g).replace(/\s*ads?$/, "")}</span>
+            <span className="text-sm text-muted">ads pointing to {g.domain}</span>
+          </div>
+          {g.last_shown ? <p className="mt-1 text-sm text-muted">Most recent last-shown date: {longDate(g.last_shown)}</p> : null}
+          {(g.ad_count_max ?? 0) > 0 ? (
+            <>
+              <div className="mt-3 grid grid-cols-2 gap-x-6">
+                <div className="divide-y divide-line border-y border-line">
+                  {Object.entries(g.formats).map(([k, v]) => (
+                    <MiniRow key={k} label={k.charAt(0).toUpperCase() + k.slice(1)} value={googleCount(g, k, v)} />
+                  ))}
+                </div>
+                <div className="divide-y divide-line border-y border-line">
+                  {Object.entries(g.platforms).map(([k, v]) => (
+                    <MiniRow key={k} label={k === "youtube" ? "YouTube" : k.charAt(0).toUpperCase() + k.slice(1)} value={googleCount(g, k, v)} />
+                  ))}
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-subtle">
+                Formats (left) and platforms (right), as the Transparency Center filters count them. An ad can run on several platforms.
+                {g.approximate?.length ? " ~N: the Transparency Center gave a range; the upper end is shown, as on its site." : ""}
+              </p>
+              <SubHead>Advertiser accounts (first {g.sample_size} ads listed)</SubHead>
+              <ul className="space-y-1 text-sm">
+                {g.advertisers.map((x) => (
+                  <li key={x.name} className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate">{x.name}</span>
+                      {x.verified ? <Pill tone="good">Verified</Pill> : null}
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-subtle">{x.ads_in_sample}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted">No ads pointing to {g.domain} in the US.</p>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-muted">{g.data_gaps[0]?.replace(/^ads: /, "") ?? "No data."}</p>
+      )}
+    </Card>
+  );
+}
+
+function LongestRunning({ a }: { a: AdActivity }) {
+  const ads = a.meta.longest_running;
+  if (!ads.length) return null;
+  return (
+    <Card className="min-w-0 p-5">
+      <div className="mb-3 text-sm font-semibold">Longest-running active Meta ads</div>
+      <ol className="divide-y divide-line">
+        {ads.map((ad) => (
+          <li key={ad.library_id} className="py-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+              <span className="font-medium text-fg tabular-nums">{ad.days_running} days</span>
+              <span>since {ad.started_on}</span>
+              {ad.format ? <Pill>{formatLabel(ad.format)}</Pill> : null}
+              {ad.landing_domain ? <Pill tone={ad.landing_kind === "amazon" ? "warn" : "neutral"}>{ad.landing_domain}</Pill> : null}
+              <a
+                href={`https://www.facebook.com/ads/library/?id=${ad.library_id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-accent hover:underline"
+              >
+                Library ID {ad.library_id} ↗
+              </a>
+            </div>
+            {ad.text ? <p className="mt-1 line-clamp-2 text-sm break-words text-muted">{ad.text}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 03 Profit signals
 // --------------------------------------------------------------------------- //
 function Fact({ title, children, tone }: { title: string; children: ReactNode; tone?: Tone }) {
   const bar =
@@ -352,7 +637,7 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
   const d = raw.derived;
   const ratio = d.shipping_threshold_to_median_price_ratio;
   return (
-    <Section n={2} title="Profit signals" lede="From the public catalog and the homepage + product page.">
+    <Section n={3} title="Profit signals" lede="From the public catalog and the homepage + product page.">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Fact title="Shipping math">
           {d.shipping_ratio_interpretation ??
@@ -404,7 +689,7 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
 }
 
 // --------------------------------------------------------------------------- //
-// 02 Tracking & measurement
+// 05 Tracking & measurement
 // --------------------------------------------------------------------------- //
 function short(id: string): string {
   return id.length > 16 ? `${id.slice(0, 14)}…` : id;
@@ -473,7 +758,7 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
   const endpoint = fp.evidence[0]?.replace(/\s*\([^)]*\)\s*$/, "");
   return (
     <Section
-      n={4}
+      n={5}
       title="Tracking & measurement"
       lede={
         isHttp(raw)
@@ -715,11 +1000,11 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
 }
 
 // --------------------------------------------------------------------------- //
-// 03 Call prep
+// 06 Call prep
 // --------------------------------------------------------------------------- //
 function CallPrep({ brief }: { brief: FounderBrief | null }) {
   return (
-    <Section n={5} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
+    <Section n={6} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
       {!brief ? (
         <Notice>Call prep is written by the AI brief. Add an LLM key and generate it from the top of this page.</Notice>
       ) : (
@@ -758,11 +1043,11 @@ function CallPrep({ brief }: { brief: FounderBrief | null }) {
 }
 
 // --------------------------------------------------------------------------- //
-// 04 Caveats + raw data
+// 07 Caveats + raw data
 // --------------------------------------------------------------------------- //
 function Caveats({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
   return (
-    <Section n={6} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
+    <Section n={7} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
           <div className="mb-3 text-sm font-semibold">Where this might be wrong</div>

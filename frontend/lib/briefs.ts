@@ -5,7 +5,7 @@ import path from "node:path";
 import type { RowDataPacket } from "mysql2/promise";
 import { registrableDomain } from "./collect/util";
 import { getPool, parseJsonish, query } from "./mysql";
-import type { BriefRecord, BriefSummary, FounderBrief, RawSignals } from "./types";
+import type { AdActivity, BriefRecord, BriefSummary, FounderBrief, RawSignals } from "./types";
 
 /**
  * Brief storage:
@@ -52,7 +52,13 @@ const SUMMARY_SQL = `
     JSON_EXTRACT(raw_signals, '$.derived.attribution_stack') AS attribution_stack,
     JSON_EXTRACT(raw_signals, '$.ad_channels[*].channel') AS ad_channels,
     JSON_EXTRACT(raw_signals, '$.amazon.signal_count') AS amazon_signal_count,
-    JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.collector')) AS collector
+    JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.collector')) AS collector,
+    JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.meta.outcome')) AS meta_outcome,
+    JSON_EXTRACT(raw_signals, '$.ad_activity.meta.active_ads_reported') AS meta_reported,
+    JSON_EXTRACT(raw_signals, '$.ad_activity.meta.cards_parsed') AS meta_parsed,
+    JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.google.status')) AS google_status,
+    JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.google.ad_count_text')) AS google_text,
+    JSON_EXTRACT(raw_signals, '$.ad_activity.google.ad_count_max') AS google_max
   FROM briefs ORDER BY updated_at DESC, id DESC LIMIT 200`;
 
 export function storageSource(): DataSource {
@@ -99,6 +105,17 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+function metaSummary(outcome: string | null | undefined, reported: number | null | undefined, parsed: number | null | undefined): number | null {
+  if (outcome === "no_ads_found") return 0;
+  if (outcome === "page_found" || outcome === "advertiser_cards_only") return reported ?? parsed ?? null;
+  return null;
+}
+
+function googleSummary(status: string | null | undefined, text: string | null | undefined, max: number | null | undefined): string | null {
+  if (status !== "ok") return null;
+  return text || `${max ?? 0} ads`;
+}
+
 export function summarize(r: BriefRecord): BriefSummary {
   const raw = (r.raw_signals ?? {}) as Partial<RawSignals>;
   const brief = (r.brief_data ?? {}) as Partial<FounderBrief>;
@@ -121,6 +138,8 @@ export function summarize(r: BriefRecord): BriefSummary {
     ad_channels: (raw.ad_channels ?? []).map((c) => c.channel),
     amazon_signal_count: raw.amazon?.signal_count ?? null,
     collector: raw.collector ?? null,
+    meta_active_ads: metaSummary(raw.ad_activity?.meta.outcome, raw.ad_activity?.meta.active_ads_reported, raw.ad_activity?.meta.cards_parsed),
+    google_ads: googleSummary(raw.ad_activity?.google.status, raw.ad_activity?.google.ad_count_text, raw.ad_activity?.google.ad_count_max),
     has_brief: fit !== null,
   };
 }
@@ -156,6 +175,8 @@ export async function listBriefs(): Promise<ListResult> {
             ad_channels: parseJsonish<string[]>(r.ad_channels) ?? [],
             amazon_signal_count: parseJsonish<number>(r.amazon_signal_count),
             collector: str(r.collector),
+            meta_active_ads: metaSummary(str(r.meta_outcome), parseJsonish<number>(r.meta_reported), parseJsonish<number>(r.meta_parsed)),
+            google_ads: googleSummary(str(r.google_status), str(r.google_text), parseJsonish<number>(r.google_max)),
             has_brief: typeof fit === "number",
           };
         }),
@@ -180,6 +201,32 @@ export async function listBriefs(): Promise<ListResult> {
   } catch (e) {
     return { source, briefs: [], error: `Local store read failed: ${errMsg(e)}` };
   }
+}
+
+/**
+ * Ad activity from the most recent saved deep scan of the same site. The HTTP scan can't read ad libraries,
+ * so batch rows and regenerated briefs carry this over, labeled with where and when it was collected.
+ */
+export async function savedAdActivity(host: string): Promise<{ ad_activity: AdActivity; from: { slug: string; collected_at: string } } | null> {
+  const want = registrableDomain(host);
+  const { briefs } = await listBriefs();
+  let best: { ad_activity: AdActivity; from: { slug: string; collected_at: string } } | null = null;
+  for (const b of briefs.filter((x) => registrableDomain(x.domain) === want).slice(0, 5)) {
+    const { record } = await getBrief(b.slug);
+    const raw = record?.raw_signals;
+    const a = raw?.ad_activity;
+    if (!record || !raw || !a?.collected_at) continue;
+    if (best && best.ad_activity.collected_at >= a.collected_at) continue;
+    best = { ad_activity: a, from: raw.ad_activity_from ?? { slug: record.slug, collected_at: a.collected_at } };
+  }
+  return best;
+}
+
+/** Copy saved deep-scan ad activity onto fresh HTTP-scan signals (no-op when there is none). */
+export async function withSavedAdActivity(raw: RawSignals): Promise<RawSignals> {
+  if (raw.ad_activity) return raw;
+  const saved = await savedAdActivity(raw.input_domain).catch(() => null);
+  return saved ? { ...raw, ad_activity: saved.ad_activity, ad_activity_from: saved.from } : raw;
 }
 
 export async function getBrief(slug: string): Promise<GetResult> {

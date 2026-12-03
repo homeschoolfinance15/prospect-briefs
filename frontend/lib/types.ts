@@ -169,9 +169,80 @@ export interface AdChannel {
   evidence: string[];
 }
 
+export interface MetaAd {
+  library_id: string;
+  started_on: string | null;
+  days_running: number | null;
+  format: string | null;
+  landing_domain: string | null;
+  landing_kind: "brand" | "amazon" | "other" | "none";
+  platforms: string[];
+  versions: number | null;
+  text: string;
+}
+
+export interface MetaAdActivity {
+  status: CollectorStatus;
+  outcome: "page_found" | "advertiser_cards_only" | "no_ads_found" | "blocked" | "error" | "not_run";
+  page_id: string | null;
+  page_name: string | null;
+  page_url: string | null;
+  page_match: string | null;
+  other_matching_pages: string[];
+  searches: string[];
+  library_url: string | null;
+  active_ads_reported: number | null;
+  active_ads_reported_text: string | null;
+  cards_parsed: number;
+  new_last_30d: number | null;
+  median_days_running: number | null;
+  age_buckets: Record<string, number>;
+  formats: Record<string, number>;
+  platforms: Record<string, number>;
+  landing_split: Record<string, number>;
+  landing_domains: Record<string, number>;
+  offers: Record<string, number>;
+  longest_running: MetaAd[];
+  notes: string[];
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
+export interface GoogleAdActivity {
+  status: CollectorStatus;
+  url: string | null;
+  domain: string | null;
+  ad_count_text: string | null;
+  ad_count_min: number | null;
+  ad_count_max: number | null;
+  formats: Record<string, number | null>;
+  platforms: Record<string, number | null>;
+  approximate?: string[];
+  advertisers: { name: string; verified: boolean | null; ads_in_sample: number }[];
+  sample_size: number;
+  last_shown: string | null;
+  first_shown_in_sample: string | null;
+  notes: string[];
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
+/** Deep scan only: public ad libraries (counts, no spend). */
+export interface AdActivity {
+  collected_at: string;
+  country: string;
+  meta: MetaAdActivity;
+  google: GoogleAdActivity;
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
 export interface RawSignals {
-  /** "http-v1" for the Vercel HTTP scanner; absent for older headless-browser records. */
+  /** "http-v1" for the Vercel HTTP scanner, "browser-v1" for the deep scan; absent for older browser records. */
   collector?: string;
+  ad_activity?: AdActivity | null;
+  /** Set when ad_activity was copied from a saved deep scan of the same site. */
+  ad_activity_from?: { slug: string; collected_at: string } | null;
   tags?: TagSighting[];
   shopify_pixels?: ShopifyPixelsSignals;
   gtm?: { containers: GtmContainer[] };
@@ -232,6 +303,9 @@ export interface BriefSummary {
   ad_channels: string[];
   amazon_signal_count: number | null;
   collector: string | null;
+  /** Deep-scan ad activity (null when the brief has none). */
+  meta_active_ads?: number | null;
+  google_ads?: string | null;
   has_brief: boolean;
 }
 

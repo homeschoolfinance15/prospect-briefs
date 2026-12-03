@@ -1,3 +1,4 @@
+import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL } from "./ad-activity";
 import { catalogSource, fitLabel, longDate, money, num, pct } from "./format";
 import { explainRoas, explanationLines, formatRoas, thresholdComparison, type RoasAssumptions, type SiteInputs } from "./roas";
 import { hasBrief, vendorsOf, type BriefRecord } from "./types";
@@ -69,6 +70,8 @@ export function briefToMarkdown(record: BriefRecord): string {
     out.push("- amazon.com itself was not checked.");
   }
 
+  out.push(...adActivityMarkdown(record));
+
   if (b) {
     out.push(`\n## Profit signals\n${list(b.unit_economics_and_margin_signals)}`);
     out.push(`\n## Call prep\n${b.discovery_questions_for_founders.map((q, i) => `${i + 1}. ${q}`).join("\n")}`);
@@ -94,6 +97,63 @@ export function briefToMarkdown(record: BriefRecord): string {
   if (b) out.push(`\n## Where this might be wrong\n${list(b.where_this_brief_might_be_wrong)}`);
   out.push(`\n## Data gaps\n${list(raw.data_gaps)}`);
   return out.join("\n") + "\n";
+}
+
+function adActivityMarkdown(record: BriefRecord): string[] {
+  const raw = record.raw_signals;
+  const a = raw.ad_activity;
+  const out = ["\n## Ad activity"];
+  if (!a) {
+    out.push(`- Available in the deep scan: \`python run_local.py --brand "${record.brand_name}" --domain ${record.domain}\``);
+    return out;
+  }
+  out.push(`_Meta Ad Library and Google Ads Transparency Center, US, collected ${longDate(a.collected_at)}. Counts only: no spend is public for these ads._`);
+  out.push(list(adFacts(raw)));
+  const m = a.meta;
+  if (m.cards_parsed) {
+    const share = (o: Record<string, number>, label: (k: string) => string) => {
+      const n = Object.values(o).reduce((x, y) => x + y, 0);
+      return Object.entries(o)
+        .filter(([, v]) => v)
+        .map(([k, v]) => `${label(k)} ${v} (${Math.round((100 * v) / n)}%)`)
+        .join(", ");
+    };
+    out.push(`\n**Meta** (page ${m.page_name ?? "?"}${m.page_id ? `, ID ${m.page_id}` : ""}; ${m.cards_parsed} ads parsed)`);
+    out.push(
+      list([
+        `Median days running: ${m.median_days_running ?? "—"}; age buckets: ${Object.entries(m.age_buckets)
+          .map(([k, v]) => `${k} ${v}`)
+          .join(", ")}`,
+        `Landing: ${share(m.landing_split, (k) => LANDING_LABEL[k] ?? k)}`,
+        `Formats: ${share(m.formats, formatLabel)}`,
+        `Offer terms in copy: ${Object.entries(m.offers).map(([k, v]) => `${k} ${v}`).join(", ") || "none found"}`,
+        ...(m.other_matching_pages.length ? [`Other pages matching the name or domain (not counted): ${m.other_matching_pages.join(", ")}`] : []),
+      ]),
+    );
+    if (m.longest_running.length) {
+      out.push("\nLongest-running:");
+      out.push(
+        list(
+          m.longest_running.map(
+            (x) => `${x.days_running} days (since ${x.started_on}), ${formatLabel(x.format ?? "unknown")}, → ${x.landing_domain ?? "no link"}: "${x.text.slice(0, 140)}"`,
+          ),
+        ),
+      );
+    }
+  }
+  const g = a.google;
+  if (g.status === "ok" && (g.ad_count_max ?? 0) > 0) {
+    out.push(`\n**Google** (${googleTotal(g)} pointing to ${g.domain})`);
+    out.push(
+      list([
+        `Formats: ${Object.entries(g.formats).map(([k, v]) => `${k} ${googleCount(g, k, v)}`).join(", ")}`,
+        `Platforms: ${Object.entries(g.platforms).map(([k, v]) => `${k} ${googleCount(g, k, v)}`).join(", ")}`,
+        `Advertisers (first ${g.sample_size} ads): ${g.advertisers.map((x) => `${x.name}${x.verified ? " (verified)" : ""} ${x.ads_in_sample}`).join(", ")}`,
+        `Most recent last-shown date: ${g.last_shown ?? "—"}`,
+      ]),
+    );
+  }
+  return out;
 }
 
 /** Break-even ROAS section with the assumptions used (appended by the copy button). */

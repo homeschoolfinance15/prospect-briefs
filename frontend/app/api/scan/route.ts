@@ -1,4 +1,5 @@
 import { errorText, json, readJson } from "@/lib/api";
+import { withSavedAdActivity } from "@/lib/briefs";
 import { collectRawSignals } from "@/lib/collect/pipeline";
 import { normalizeDomain } from "@/lib/collect/util";
 
@@ -16,7 +17,7 @@ export async function POST(req: Request): Promise<Response> {
     return json({ detail: errorText(e) }, 422);
   }
   try {
-    const raw = await collectRawSignals(String(body?.brand_name ?? "").trim().slice(0, 120) || null, host);
+    const raw = await withSavedAdActivity(await collectRawSignals(String(body?.brand_name ?? "").trim().slice(0, 120) || null, host));
     return json({ raw });
   } catch (e) {
     return json({ detail: errorText(e) }, 500);

@@ -23,7 +23,7 @@ DEFAULT_MODELS = {
     "api.groq.com": "llama-3.3-70b-versatile",
     "api.openai.com": "gpt-4o-mini",
 }
-PROMPT_VERSION = "2026-12-v1"
+PROMPT_VERSION = "2026-12-v2"
 
 MaturityStage = Literal["Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated"]
 STAGES: tuple[str, ...] = ("Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated")
@@ -179,8 +179,8 @@ Readers: Laurence's founders (an ex-Jump Trading quant researcher and an ex-Goog
 engineer). They want figures, mechanisms and falsifiable claims, not adjectives.
 
 Hard rules:
-1. Use ONLY the JSON signals supplied (storefront crawl + public catalog). Never invent revenue, ad \
-spend, CAC, ROAS, margins, headcount, funding, people or quotes. Unknown figures stay unknown; say so.
+1. Use ONLY the JSON signals supplied (storefront crawl, public catalog, public ad libraries). Never invent \
+revenue, ad spend, CAC, ROAS, margins, headcount, funding, people or quotes. Unknown figures stay unknown; say so.
 2. Start every list item with exactly one label: [Observed Fact] (present in the signals; cite the exact \
 figure and its field, e.g. "catalog.price_median = 31.96 USD"), [Derived Math] (arithmetic on observed \
 figures; show formula and inputs), or [Hypothesis] (an inference; say what would confirm or falsify it). \
@@ -193,6 +193,12 @@ empower, holistic, supercharge, revolutionize, best-in-class, world-class. Short
 found for X"; never state that the brand advertises, buys media or spends on X except inside a \
 [Hypothesis] item. The same goes for causes: an observation (e.g. two PageView events with different \
 event IDs) is an [Observed Fact]; any explanation of why is a [Hypothesis].
+6. ad_activity holds counts from the Meta Ad Library and the Google Ads Transparency Center (US, active or \
+recently shown ads). They are counts, not spend: never convert them into budget, spend or revenue except \
+as an explicit [Hypothesis] range with its formula. Counts, ages, formats, landing domains and offer terms \
+are [Observed Fact] (cite the field, e.g. "ad_activity.meta.active_ads_reported = 144"). What they suggest \
+about strategy, testing cadence, scale or channel mix is a [Hypothesis]. Stats over parsed ads cover \
+meta.cards_parsed ads, not every active ad; say so when citing them.
 
 Field guidance:
 - laurence_fit_score (integer 1-10): 9-10 = clear ICP: real catalog scale, visible margin pressure and \
@@ -220,6 +226,10 @@ vendor's product does (e.g. "Email and SMS marketing platform"), with no claims 
 - back_of_envelope_pitch_math: assumptions are labeled; any revenue or spend figure not in the \
 signals must be an explicit [Hypothesis] range (for example the $10M-$100M ICP band) with a formula. \
 estimated_opportunity_note states the formula and the resulting range.
+- Use ad_activity where it is present: Meta active-ad count, share of ads linking to Amazon vs the brand's \
+site, offer terms in ad copy (discounting in ads is a margin signal), new ads in the last 30 days, Google \
+ad formats and Shopping ads. Compare with the site's ad tags (e.g. a Meta pixel with 0 active Meta ads). \
+Laurence is live on Amazon, in beta on Meta and building Google, so these counts bear on fit.
 - unit_economics_and_margin_signals: 4-7 items on price points, discount depth, shipping threshold vs \
 median price, subscriptions/bundles, launch velocity, and what each implies for profit-per-order bidding.
 - discovery_questions_for_founders: exactly 3 questions for the brand's founder, each tied to a specific \
@@ -305,7 +315,51 @@ def compact_signals(raw: RawSignals) -> dict[str, Any]:
             "homepage_text": (s.homepage_text or "")[:1500] or None,
         },
         "derived": raw.derived.model_dump(),
+        "ad_activity": compact_ad_activity(raw),
         "data_gaps": raw.data_gaps,
+    }
+
+
+def compact_ad_activity(raw: RawSignals) -> dict[str, Any] | None:
+    a = raw.ad_activity
+    if a is None:
+        return None
+    m, g = a.meta, a.google
+    return {
+        "collected_at": a.collected_at,
+        "country": a.country,
+        "note": "Counts of ads in public ad libraries; no spend data is public for these ads.",
+        "meta": {
+            "status": m.status,
+            "outcome": m.outcome,
+            "page_name": m.page_name,
+            "page_match": m.page_match,
+            "active_ads_reported": m.active_ads_reported,
+            "cards_parsed": m.cards_parsed,
+            "new_last_30d_among_parsed": m.new_last_30d,
+            "median_days_running": m.median_days_running,
+            "age_buckets": m.age_buckets,
+            "formats": m.formats,
+            "landing_split": m.landing_split,
+            "landing_domains": m.landing_domains,
+            "offer_terms_in_copy": m.offers,
+            "longest_running": [
+                {"started_on": x.started_on, "days": x.days_running, "format": x.format, "landing": x.landing_domain, "text": x.text[:160]}
+                for x in m.longest_running[:3]
+            ],
+            "data_gaps": m.data_gaps,
+        },
+        "google": {
+            "status": g.status,
+            "domain": g.domain,
+            "ad_count_text": g.ad_count_text,
+            "ad_count_range": [g.ad_count_min, g.ad_count_max],
+            "formats": g.formats,
+            "platforms": g.platforms,
+            "advertisers": [f"{x.name}{' (verified)' if x.verified else ''}: {x.ads_in_sample} of first {g.sample_size}" for x in g.advertisers[:4]],
+            "last_shown": g.last_shown,
+            "data_gaps": g.data_gaps,
+        },
     }
 
 

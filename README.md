@@ -19,6 +19,10 @@ Enter a website, or paste a list of up to 25. In about 1–6 seconds per site yo
   $1,000 of ad spend at 1.5–4× ROAS, and the effect of the free-shipping threshold. It runs in the browser.
   Every step is shown with its formula and the source of each input (from the site, your assumption, or not
   found), on the page, in the Markdown export and in the batch table.
+- **Ad activity** (browser deep scan): the brand's own active ads in the public Meta Ad Library (count, new in
+  the last 30 days, days running, formats, where the ads link: brand site vs Amazon vs other, offer terms in the
+  copy, the longest-running ads) and in the Google Ads Transparency Center (ad count, text/image/video, Search /
+  YouTube / Shopping, advertiser accounts, last shown). Counts only: neither library shows spend for these ads.
 - **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and categorized,
   and call prep with discovery questions, likely objections and back-of-envelope math.
 
@@ -28,7 +32,8 @@ tagged **fact**, **math** or **hypothesis**. Anything that couldn't be collected
 ![A brief](docs/brief.png)
 
 **Batch mode** (`/batch`): paste brands, scan them side by side (including break-even ROAS at default
-assumptions), sort by Amazon signals / ad channels / catalog size, export CSV, save all.
+assumptions), sort by Amazon signals / ad channels / catalog size, export CSV, save all. Ad activity columns
+(Meta active ads, new in 30 days, % to Amazon, Google ads) fill in for sites that have a saved deep scan.
 
 ![Batch mode](docs/batch.png)
 
@@ -106,16 +111,44 @@ Some sites refuse requests from cloud IP ranges. That shows up as a data gap (e.
 
 ## Optional: browser deep scan (local)
 
-`backend/` is the earlier FastAPI + Playwright collector. It visits the store in headless Chromium and records
-actual firing: PageView counts and event IDs per pixel, and every vendor including JavaScript-injected ones. Run
-it locally or in Docker (it needs ~750 MB RAM) and point it at the same `MYSQL_URL` so its briefs appear on the site:
+`backend/` is the FastAPI + Playwright collector. It visits the store in headless Chromium and records actual
+firing: PageView counts and event IDs per pixel, and every vendor including JavaScript-injected ones. Then it
+reads the public ad libraries:
+
+- **Meta Ad Library**: searches active US ads for the brand (exact phrase, then keyword, then the domain), picks
+  the page whose name matches the brand or whose ads link to its domain, then loads only that page's ads
+  (`view_all_page_id`) and parses up to 100 of them from the JSON the Ad Library embeds (start date, format,
+  landing URL, copy).
+- **Google Ads Transparency Center**: `?region=US&domain=<domain>`; exact counts per format and platform come
+  from the same search with one filter each.
+
+One browser at a time, paced page loads, about 25–40 s per brand. A login wall, captcha or no results becomes a
+data gap. Run it locally or in Docker (it needs ~750 MB RAM) and point it at the same `MYSQL_URL` (or, locally,
+`BRIEFS_DIR=../frontend/.data/briefs`) so its briefs appear on the site:
 
 ```bash
 cd backend
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/playwright install chromium
 MYSQL_URL=... .venv/bin/python run_local.py --brand "Graza" --domain graza.co
+# several brands, one at a time, 20 s apart, with a CSV of the ad-activity columns:
+MYSQL_URL=... .venv/bin/python run_local.py --batch brands.txt --csv deep-scan.csv
 ```
+
+Measured (Dec 3, 2026, US, deep scan; Meta stats over up to 100 parsed ads):
+
+| Brand | Meta active ads | New in 30 days | Links to brand site / Amazon | Google ads (Transparency Center) | Ad step |
+|---|---|---|---|---|---|
+| Magic Spoon | 148 | 15 of 100 | 100% / 0% | ~200 (29 text, 16 image, 74 video; 7 Shopping) | 26 s |
+| Graza | 338 | 7 of 100 | 91% / 6% | 86 (14 Shopping) | 28 s |
+| Gymshark | 623 | 67 of 100 | 91% / 0% | ~3K (76 Shopping) | 27 s |
+| eufy | 364 | 100 of 100 | 92% / 0% | ~4K (~300 Shopping) | 26 s |
+| Pit Viper | 18 | 18 of 18 | 100% / 0% | ~500 (80 Shopping) | 19 s |
+| Coolibar | 92 | 26 of 92 | 100% / 0% | ~500 (91 Shopping) | 26 s |
+| Bug Knit | 0 | – | – | 0 | 21 s |
+
+`--no-ads` (or `COLLECT_AD_ACTIVITY=false`) skips the ad-library step. Once a site has a deep scan, HTTP scans of
+the same site (batch rows, regenerated briefs) reuse its ad activity, labeled with the date it was collected.
 
 ## Limits
 
@@ -124,3 +157,6 @@ MYSQL_URL=... .venv/bin/python run_local.py --brand "Graza" --domain graza.co
 - No JavaScript is executed: tags loaded at runtime from other places are not observed, and nothing about
   firing is claimed.
 - A tag says the brand measures for a platform, not that it spends there.
+- Ad counts are a proxy for activity, not spend. Meta stats (age, formats, landing, offers) cover the ads parsed
+  (up to 100), not every active ad. A brand advertising under a page whose name and links don't match it is
+  not found.

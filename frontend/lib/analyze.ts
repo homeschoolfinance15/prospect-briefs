@@ -13,7 +13,7 @@ const DEFAULT_MODELS: [string, string][] = [
   ["api.groq.com", "llama-3.3-70b-versatile"],
   ["api.openai.com", "gpt-4o-mini"],
 ];
-export const PROMPT_VERSION = "2026-12-http-v1";
+export const PROMPT_VERSION = "2026-12-http-v2";
 const STAGES = ["Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated"] as const;
 
 export interface LlmOverride {
@@ -68,9 +68,10 @@ roughly $10M-$100M in revenue that sell on Amazon and their own store and buy pa
 Readers: Laurence's founders (an ex-Jump Trading quant researcher and an ex-Google/Facebook ML engineer). They want \
 figures, mechanisms and falsifiable claims, not adjectives.
 
-The signals come from a plain-HTTP scan: the brand's public catalog, the homepage and one product page HTML \
-(no JavaScript executed), Shopify's pixel configuration, and decoded Google Tag Manager containers. Nothing on \
-amazon.com was checked.
+When collector is "http-v1", the signals come from a plain-HTTP scan: the brand's public catalog, the homepage and \
+one product page HTML (no JavaScript executed), Shopify's pixel configuration, and decoded Google Tag Manager \
+containers. Otherwise they come from a headless-browser visit (requests the storefront made) and may include \
+ad_activity from public ad libraries. Nothing on amazon.com was checked.
 
 Hard rules:
 1. Use ONLY the JSON signals supplied. Never invent revenue, ad spend, CAC, ROAS, margins, headcount, funding, \
@@ -87,6 +88,11 @@ observation is an [Observed Fact]; any explanation of why is a [Hypothesis].
 5. amazon lists Amazon signals found on the brand's own pages (ad tags, Buy with Prime, links, ASINs, text). \
 Absence there does not mean the brand isn't on Amazon (amazon.com was not checked).
 6. data_gaps are real uncertainty. A tool missing from the scan is "not observed", not "not used".
+7. ad_activity (when present) holds counts from the Meta Ad Library and the Google Ads Transparency Center (US). \
+They are counts, not spend: never turn them into budget, spend or revenue except as an explicit [Hypothesis] range \
+with its formula. Counts, ages, formats, landing domains and offer terms are [Observed Fact] (cite the field, e.g. \
+"ad_activity.meta.active_ads_reported = 144"); what they suggest about strategy, testing cadence, scale or channel \
+mix is a [Hypothesis]. Stats over parsed ads cover meta.cards_parsed ads, not every active ad.
 
 Field guidance:
 - laurence_fit_score (integer 1-10): 9-10 = clear ICP: Amazon presence, several ad channels tagged, real catalog \
@@ -102,6 +108,9 @@ Email / SMS, Subscriptions, Reviews / UGC, Upsell / Cross-sell, A/B Testing / Pr
 Customer Support / Chat, Consent / Privacy, Affiliate / Influencer, Loyalty / Referral, Returns / Post-purchase, \
 Payments / BNPL, Video / Media, Monitoring / Performance, Infrastructure / CDN, Unknown. significance: <= 15 words \
 describing what the vendor's product does, with no claims about the brand; "Unidentified" when vendor is Unknown.
+- When ad_activity is present use it: Meta active-ad count, share of ads linking to Amazon vs the brand's site, \
+offer terms in ad copy, new ads in the last 30 days, Google formats and Shopping ads; compare with the site's ad \
+tags (e.g. a Meta pixel with 0 active Meta ads).
 - unit_economics_and_margin_signals: 4-7 items on price points, discount depth, shipping threshold vs median price, \
 subscriptions/bundles, launch pace, Amazon signals and ad channels.
 - back_of_envelope_pitch_math: labeled assumptions; any revenue or spend figure not in the signals must be an \
@@ -188,7 +197,54 @@ export function compactSignals(raw: RawSignals): Record<string, unknown> {
       paused: g.paused,
     })),
     derived: raw.derived,
+    ad_activity: compactAdActivity(raw),
     data_gaps: raw.data_gaps,
+  };
+}
+
+function compactAdActivity(raw: RawSignals): Record<string, unknown> | null {
+  const a = raw.ad_activity;
+  if (!a) return null;
+  const m = a.meta;
+  const g = a.google;
+  return {
+    collected_at: a.collected_at,
+    country: a.country,
+    note: "Counts of ads in public ad libraries; no spend data is public for these ads.",
+    meta: {
+      status: m.status,
+      outcome: m.outcome,
+      page_name: m.page_name,
+      page_match: m.page_match,
+      active_ads_reported: m.active_ads_reported,
+      cards_parsed: m.cards_parsed,
+      new_last_30d_among_parsed: m.new_last_30d,
+      median_days_running: m.median_days_running,
+      age_buckets: m.age_buckets,
+      formats: m.formats,
+      landing_split: m.landing_split,
+      landing_domains: m.landing_domains,
+      offer_terms_in_copy: m.offers,
+      longest_running: m.longest_running.slice(0, 3).map((x) => ({
+        started_on: x.started_on,
+        days: x.days_running,
+        format: x.format,
+        landing: x.landing_domain,
+        text: x.text.slice(0, 160),
+      })),
+      data_gaps: m.data_gaps,
+    },
+    google: {
+      status: g.status,
+      domain: g.domain,
+      ad_count_text: g.ad_count_text,
+      ad_count_range: [g.ad_count_min, g.ad_count_max],
+      formats: g.formats,
+      platforms: g.platforms,
+      advertisers: g.advertisers.slice(0, 4).map((x) => `${x.name}${x.verified ? " (verified)" : ""}: ${x.ads_in_sample} of first ${g.sample_size}`),
+      last_shown: g.last_shown,
+      data_gaps: g.data_gaps,
+    },
   };
 }
 

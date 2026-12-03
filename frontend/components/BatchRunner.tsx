@@ -6,10 +6,14 @@ import { inputCls, useHealth } from "@/components/GenerateForm";
 import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
+import { adCells } from "@/lib/ad-activity";
 import { DEFAULT_ASSUMPTIONS, describeAssumptions, explainRoas, explanationLines, type Explanation } from "@/lib/roas";
 import type { FounderBrief, RawSignals } from "@/lib/types";
 
 const ROAS_TOOLTIP = `Default assumptions: ${describeAssumptions(DEFAULT_ASSUMPTIONS)}; shipping brand-paid when the order clears the free-shipping threshold (or when no threshold was found). Order value = catalog median price, discount = median markdown.`;
+
+const AD_TOOLTIP =
+  "From a saved deep scan of this site (Meta Ad Library and Google Ads Transparency Center, US). The HTTP scan can't read ad libraries; run the deep scan (backend/run_local.py) to fill these in. Counts only: no spend is public.";
 
 const MAX_ROWS = 25;
 const CONCURRENCY = 3;
@@ -28,7 +32,22 @@ interface Row {
   slug?: string;
 }
 
-type SortKey = "default" | "brand" | "products" | "median" | "onSale" | "freeShip" | "channels" | "amazon" | "vendors" | "fit" | "roas";
+type SortKey =
+  | "default"
+  | "brand"
+  | "products"
+  | "median"
+  | "onSale"
+  | "freeShip"
+  | "channels"
+  | "amazon"
+  | "vendors"
+  | "fit"
+  | "roas"
+  | "metaAds"
+  | "metaNew"
+  | "amazonAds"
+  | "googleAds";
 
 function roasTooltip(ex: Explanation): string {
   return `${ROAS_TOOLTIP}\n\n${explanationLines(ex).join("\n")}\n\nClick the value to expand.`;
@@ -68,6 +87,7 @@ function cells(r: Row) {
     vendors: raw?.storefront.vendors?.length ?? null,
     fit: r.brief?.laurence_fit_score ?? null,
     gaps: raw?.data_gaps.length ?? null,
+    ads: adCells(raw),
     roasEx:
       c?.price_median && c.price_median > 0
         ? explainRoas(
@@ -81,6 +101,41 @@ function cells(r: Row) {
 
 function money(v: number | null): string {
   return v === null ? "—" : `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+function AdTds({ raw }: { raw: RawSignals | undefined }) {
+  const a = adCells(raw);
+  if (!raw) return <td colSpan={4} />;
+  if (!a.has) {
+    return (
+      <td colSpan={4} className="px-3 py-2.5 text-left text-xs text-subtle" title={AD_TOOLTIP}>
+        deep scan only
+      </td>
+    );
+  }
+  const from = raw.ad_activity?.collected_at?.slice(0, 10);
+  const title = `${AD_TOOLTIP}\n\nCollected ${from}${raw.ad_activity_from ? ` (brief /${raw.ad_activity_from.slug})` : ""}.`;
+  return (
+    <>
+      <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
+        {a.metaActive === null ? "—" : a.metaActive.toLocaleString()}
+      </td>
+      <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
+        {a.metaNew30 === null ? "—" : (
+          <>
+            {a.metaNew30}
+            <span className="text-xs text-subtle"> / {a.metaParsed}</span>
+          </>
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
+        {a.metaAmazonPct === null ? "—" : `${a.metaAmazonPct}%`}
+      </td>
+      <td className="px-3 py-2.5 text-right" title={title}>
+        {a.google === null ? "—" : a.google ? <span>yes{a.googleText ? <span className="text-xs text-subtle"> · {a.googleText}</span> : null}</span> : "no"}
+      </td>
+    </>
+  );
 }
 
 export default function BatchRunner() {
@@ -174,7 +229,11 @@ export default function BatchRunner() {
   }
 
   function exportCsv() {
-    const header = ["brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals", "attribution_tools", "vendors", "break_even_roas_default_assumptions", "fit_score", "data_gaps", "status", "brief_url"];
+    const header = [
+      "brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals",
+      "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
+      "meta_pct_ads_to_amazon", "google_ads_found", "google_ad_count", "ad_activity_collected_at", "fit_score", "data_gaps", "status", "brief_url",
+    ];
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? "" : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -185,7 +244,9 @@ export default function BatchRunner() {
       lines.push(
         [
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
-          c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
+          c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "",
+          c.ads.metaActive, c.ads.metaNew30, c.ads.metaParsed, c.ads.metaAmazonPct, c.ads.google === null ? "" : c.ads.google ? "yes" : "no", c.ads.googleText,
+          r.raw?.ad_activity?.collected_at ?? "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
           r.slug ? `${location.origin}/brief/${r.slug}` : "",
         ].map(esc).join(","),
       );
@@ -222,6 +283,14 @@ export default function BatchRunner() {
           return c.fit ?? -1;
         case "roas":
           return c.roasEx ? (c.roasEx.result.breakEvenRoas ?? 99) : -1;
+        case "metaAds":
+          return c.ads.metaActive ?? -1;
+        case "metaNew":
+          return c.ads.metaNew30 ?? -1;
+        case "amazonAds":
+          return c.ads.metaAmazonPct ?? -1;
+        case "googleAds":
+          return c.ads.google === null ? -1 : c.ads.google ? 1 : 0;
         default:
           return 0;
       }
@@ -320,7 +389,7 @@ export default function BatchRunner() {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-sm">
+            <table className="w-full min-w-[1420px] text-sm">
               <thead className="bg-sunken/60 text-xs text-subtle">
                 <tr>
                   {th("brand", "Brand", "text-left")}
@@ -330,6 +399,10 @@ export default function BatchRunner() {
                   {th("freeShip", "Free ship at")}
                   {th("channels", "Ad channels tagged", "text-left")}
                   {th("amazon", "Amazon signals", "text-left")}
+                  {th("metaAds", "Meta active ads ⓘ", "text-right", AD_TOOLTIP)}
+                  {th("metaNew", "New in 30 days", "text-right", `${AD_TOOLTIP}\n\nAmong the Meta ads parsed (up to 100).`)}
+                  {th("amazonAds", "% to Amazon", "text-right", `${AD_TOOLTIP}\n\nShare of parsed Meta ads whose link goes to Amazon.`)}
+                  {th("googleAds", "Google ads", "text-right", AD_TOOLTIP)}
                   <th className="px-3 py-2 text-left font-medium">Attribution</th>
                   {th("vendors", "Vendors")}
                   {th("roas", "Break-even ROAS ⓘ", "text-right", ROAS_TOOLTIP)}
@@ -381,6 +454,7 @@ export default function BatchRunner() {
                           <span className="text-subtle">none</span>
                         )}
                       </td>
+                      <AdTds raw={r.raw} />
                       <td className="px-3 py-2.5 text-xs text-muted">{r.raw ? c.attribution.join(", ") || "—" : null}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{c.vendors ?? "—"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums" title={c.roasEx ? roasTooltip(c.roasEx) : ROAS_TOOLTIP}>
@@ -400,7 +474,7 @@ export default function BatchRunner() {
                     </tr>,
                     openRoas === r.key && c.roasEx ? (
                       <tr key={`${r.key}-roas`} className="bg-sunken/50">
-                        <td colSpan={withAi ? 11 : 10} className="px-3 py-3">
+                        <td colSpan={withAi ? 15 : 14} className="px-3 py-3">
                           <div className="mb-1 text-xs font-semibold text-subtle">
                             Break-even ROAS for {r.brand || r.domain}, default assumptions
                           </div>

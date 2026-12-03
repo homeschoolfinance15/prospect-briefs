@@ -182,6 +182,84 @@ class StorefrontSignals(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Ad activity (public ad libraries; counts only, no spend)
+# --------------------------------------------------------------------------- #
+class MetaAd(BaseModel):
+    library_id: str
+    started_on: str | None = None  # ISO date
+    days_running: int | None = None
+    format: str | None = None  # Ad Library display_format: IMAGE, VIDEO, CAROUSEL, DCO, DPA, ...
+    landing_domain: str | None = None
+    landing_kind: Literal["brand", "amazon", "other", "none"] = "none"
+    platforms: list[str] = Field(default_factory=list)
+    versions: int | None = Field(default=None, description="Ad Library collation_count (ads sharing this creative).")
+    text: str = ""
+
+
+class MetaAdActivity(BaseModel):
+    status: CollectorStatus = "unavailable"
+    outcome: Literal["page_found", "advertiser_cards_only", "no_ads_found", "blocked", "error", "not_run"] = "not_run"
+    page_id: str | None = None
+    page_name: str | None = None
+    page_url: str | None = None
+    page_match: str | None = Field(default=None, description="How the page was identified.")
+    other_matching_pages: list[str] = Field(default_factory=list)
+    searches: list[str] = Field(default_factory=list, description="Searches run to find the page, with result counts.")
+    library_url: str | None = None
+    active_ads_reported: int | None = Field(default=None, description="The Ad Library's own result count for the page.")
+    active_ads_reported_text: str | None = None
+    cards_parsed: int = 0
+    new_last_30d: int | None = None
+    median_days_running: float | None = None
+    age_buckets: dict[str, int] = Field(default_factory=dict)
+    formats: dict[str, int] = Field(default_factory=dict)
+    platforms: dict[str, int] = Field(default_factory=dict)
+    landing_split: dict[str, int] = Field(default_factory=dict, description="brand / amazon / other / none")
+    landing_domains: dict[str, int] = Field(default_factory=dict)
+    offers: dict[str, int] = Field(default_factory=dict, description="Ads whose copy contains each offer term.")
+    longest_running: list[MetaAd] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+class GoogleAdvertiser(BaseModel):
+    name: str
+    verified: bool | None = None
+    ads_in_sample: int = 0
+
+
+class GoogleAdActivity(BaseModel):
+    status: CollectorStatus = "unavailable"
+    url: str | None = None
+    domain: str | None = None
+    ad_count_text: str | None = Field(default=None, description='As shown, e.g. "~200 ads".')
+    ad_count_min: int | None = None
+    ad_count_max: int | None = None
+    formats: dict[str, int | None] = Field(default_factory=dict, description="text / image / video counts.")
+    platforms: dict[str, int | None] = Field(default_factory=dict, description="search / youtube / shopping counts.")
+    approximate: list[str] = Field(
+        default_factory=list, description="Format/platform keys whose count is the upper end of a range (shown as ~N)."
+    )
+    advertisers: list[GoogleAdvertiser] = Field(default_factory=list)
+    sample_size: int = 0
+    last_shown: str | None = Field(default=None, description="Most recent last-shown date among listed ads.")
+    first_shown_in_sample: str | None = None
+    notes: list[str] = Field(default_factory=list)
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+class AdActivity(BaseModel):
+    collected_at: str = Field(default_factory=utc_now_iso)
+    country: str = "US"
+    meta: MetaAdActivity = Field(default_factory=MetaAdActivity)
+    google: GoogleAdActivity = Field(default_factory=GoogleAdActivity)
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+# --------------------------------------------------------------------------- #
 # Derived + unified
 # --------------------------------------------------------------------------- #
 class DerivedMetrics(BaseModel):
@@ -199,6 +277,7 @@ class DerivedMetrics(BaseModel):
 
 
 class RawSignals(BaseModel):
+    collector: str = "browser-v1"
     brand_name: str
     input_domain: str
     resolved_domain: str | None = None
@@ -208,6 +287,7 @@ class RawSignals(BaseModel):
     catalog: CatalogSignals
     storefront: StorefrontSignals
     derived: DerivedMetrics = Field(default_factory=DerivedMetrics)
+    ad_activity: AdActivity | None = None
 
     data_gaps: list[str] = Field(default_factory=list)
     durations_s: dict[str, float] = Field(default_factory=dict)

@@ -49,6 +49,7 @@ async def generate_and_save(
     llm: LLMOverride | None = None,
     run_analysis: bool = True,
     progress=None,
+    ad_activity: bool | None = None,
 ) -> dict[str, Any]:
     host = normalize_domain(domain)
     brand = brand_name.strip()
@@ -57,7 +58,9 @@ async def generate_and_save(
     if _generation_slots.locked():
         await _emit(progress, "queue", "running", "Waiting for a free collection slot…")
     async with _generation_slots:
-        raw = await collect_raw_signals(brand, host, collection_mode=collection_mode, progress=progress)
+        raw = await collect_raw_signals(
+            brand, host, collection_mode=collection_mode, progress=progress, ad_activity=ad_activity
+        )
 
     brief_data: dict[str, Any] = {}
     analysis = await _maybe_analyze(raw, llm, run_analysis, progress)
