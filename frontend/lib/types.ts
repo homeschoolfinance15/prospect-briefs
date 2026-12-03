@@ -1,0 +1,169 @@
+// Mirrors backend/schemas.py (RawSignals) and backend/analyzer.py (FounderBrief).
+
+export type CollectorStatus = "ok" | "partial" | "unavailable";
+
+export interface CatalogSignals {
+  status: CollectorStatus;
+  catalog_method: string | null;
+  input_domain: string;
+  resolved_domain: string | null;
+  redirect_chain: string[];
+  currency: string | null;
+  sku_count: number | null;
+  sku_count_estimate: number | null;
+  sku_count_capped: boolean;
+  variant_count: number | null;
+  shop_published_products_count: number | null;
+  price_min: number | null;
+  price_median: number | null;
+  price_max: number | null;
+  price_basis: string | null;
+  price_sample_size: number;
+  pct_variants_on_sale: number | null;
+  median_discount_pct: number | null;
+  categories: { name: string; count: number }[];
+  subscription_signals: string[];
+  bundle_or_multipack_count: number | null;
+  sample_product_urls: string[];
+  sample_product_titles: string[];
+  new_skus_last_90d: number | null;
+  new_skus_prev_90d: number | null;
+  newest_product_created_at: string | null;
+  oldest_product_created_at: string | null;
+  page_text_excerpt: string | null;
+  notes: string[];
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
+export interface MetaPixelAudit {
+  pixel_ids_found: string[];
+  pixel_ids_configured: string[];
+  pageview_fires_on_load: number;
+  pageview_by_pixel: Record<string, number>;
+  events_seen: Record<string, number>;
+  total_pixel_pings: number;
+  fbevents_script_loaded: boolean;
+  duplicate_warning: boolean;
+  notes: string[];
+}
+
+export interface VendorHit {
+  domain: string;
+  kind: "third_party" | "first_party_subdomain" | "cloud_cdn" | "shopify_app_extension";
+  requests: number;
+  resource_types: string[];
+  pages: string[];
+  hosts: string[];
+  sample_urls: string[];
+}
+
+export interface StorefrontSignals {
+  status: CollectorStatus;
+  input_domain: string;
+  final_url: string | null;
+  final_domain: string | null;
+  http_status: number | null;
+  page_title: string | null;
+  platform: string;
+  platform_evidence: string[];
+  vendors?: VendorHit[];
+  vendors_total?: number;
+  /** Legacy (pre-vendor-list) records only. */
+  known_martech?: string[];
+  other_third_party_systems?: string[];
+  google_tag_ids: string[];
+  first_party_tracking: {
+    detected: boolean;
+    subdomains: string[];
+    evidence: string[];
+    custom_subdomains_seen: string[];
+  };
+  meta_pixel_audit: MetaPixelAudit;
+  observability_notes: string[];
+  homepage_text: string | null;
+  free_shipping_threshold: number | null;
+  free_shipping_evidence: string | null;
+  pages_visited: string[];
+  requests_captured: number;
+  requests_after_funnel: number;
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
+export interface DerivedMetrics {
+  free_shipping_threshold: number | null;
+  price_median: number | null;
+  shipping_threshold_to_median_price_ratio: number | null;
+  shipping_ratio_interpretation: string | null;
+  sku_launch_velocity_ratio: number | null;
+  attribution_stack: string[];
+  notes: string[];
+}
+
+export interface RawSignals {
+  brand_name: string;
+  input_domain: string;
+  resolved_domain: string | null;
+  collected_at: string;
+  collection_mode: string;
+  catalog: CatalogSignals;
+  storefront: StorefrontSignals;
+  derived: DerivedMetrics;
+  data_gaps: string[];
+  durations_s: Record<string, number>;
+}
+
+export interface FounderBrief {
+  executive_summary: string;
+  laurence_fit_score: number;
+  laurence_fit_rationale: string;
+  martech_maturity_stage: string;
+  discovered_tools_breakdown: { tool_or_domain: string; vendor?: string; category: string; significance: string }[];
+  unit_economics_and_margin_signals: string[];
+  back_of_envelope_pitch_math: { assumptions: string[]; estimated_opportunity_note: string };
+  discovery_questions_for_founders: string[];
+  likely_sales_objections: string[];
+  where_this_brief_might_be_wrong: string[];
+  _meta?: { model: string; provider_host: string; prompt_version: string; generated_at: string };
+}
+
+export interface BriefRecord {
+  slug: string;
+  brand_name: string;
+  domain: string;
+  raw_signals: RawSignals;
+  brief_data: FounderBrief | Record<string, never>;
+  collection_mode: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface BriefSummary {
+  slug: string;
+  brand_name: string;
+  domain: string;
+  collection_mode: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  fit_score: number | null;
+  maturity_stage: string | null;
+  platform: string | null;
+  sku_count: number | null;
+  sku_count_estimate: number | null;
+  catalog_method: string | null;
+  vendor_count: number | null;
+  attribution_stack: string[];
+  has_brief: boolean;
+}
+
+/** Vendor list with a fallback for records saved before the full vendor capture existed. */
+export function vendorsOf(s: StorefrontSignals): VendorHit[] {
+  if (Array.isArray(s.vendors)) return s.vendors;
+  const legacy = [...(s.known_martech ?? []), ...(s.other_third_party_systems ?? [])];
+  return legacy.map((d) => ({ domain: d, kind: "third_party", requests: 0, resource_types: [], pages: [], hosts: [], sample_urls: [] }));
+}
+
+export function hasBrief(b: BriefRecord["brief_data"]): b is FounderBrief {
+  return !!b && typeof (b as FounderBrief).laurence_fit_score === "number";
+}

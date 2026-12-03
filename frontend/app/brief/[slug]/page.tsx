@@ -1,0 +1,582 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { AnalyzeButton, CopyMarkdownButton } from "@/components/BriefClient";
+import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
+import { getBrief } from "@/lib/briefs";
+import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
+import { briefToMarkdown } from "@/lib/markdown";
+import { hasBrief, vendorsOf, type BriefRecord, type FounderBrief, type RawSignals, type VendorHit } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+export default async function BriefPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const { record, error } = await getBrief(slug);
+  if (!record) {
+    if (error) {
+      return (
+        <div className="mx-auto max-w-5xl space-y-4">
+          <BackLink />
+          <Notice tone="bad">{error}</Notice>
+        </div>
+      );
+    }
+    notFound();
+  }
+
+  const raw = record.raw_signals;
+  const brief = hasBrief(record.brief_data) ? record.brief_data : null;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-12">
+      <Header record={record} markdown={briefToMarkdown(record)} />
+      <Verdict slug={record.slug} brief={brief} />
+      <KeyNumbers raw={raw} />
+      <ProfitSignals raw={raw} brief={brief} />
+      <Tracking raw={raw} brief={brief} />
+      <CallPrep brief={brief} />
+      <Caveats raw={raw} brief={brief} />
+      <RawData record={record} />
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// Header + verdict
+// --------------------------------------------------------------------------- //
+function BackLink() {
+  return (
+    <Link href="/" className="text-sm text-subtle hover:text-fg">
+      ← All briefs
+    </Link>
+  );
+}
+
+function Header({ record, markdown }: { record: BriefRecord; markdown: string }) {
+  const raw = record.raw_signals;
+  const resolved = raw.resolved_domain && raw.resolved_domain !== record.domain ? raw.resolved_domain : null;
+  const meta = [raw.storefront.platform, catalogSource(raw.catalog.catalog_method), `Collected ${longDate(raw.collected_at)}`];
+  return (
+    <header className="space-y-3">
+      <BackLink />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{record.brand_name}</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+            <a
+              href={`https://${record.domain}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-accent hover:underline"
+            >
+              {record.domain} ↗
+            </a>
+            {resolved ? <span className="text-subtle">→ {resolved}</span> : null}
+            {meta.map((m) => (
+              <span key={m} className="before:mr-2 before:text-subtle before:content-['·']">
+                {m}
+              </span>
+            ))}
+          </p>
+        </div>
+        <CopyMarkdownButton markdown={markdown} />
+      </div>
+    </header>
+  );
+}
+
+function Verdict({ slug, brief }: { slug: string; brief: FounderBrief | null }) {
+  if (!brief) {
+    return (
+      <Card className="border-dashed p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-xl">
+            <h2 className="text-lg font-semibold">No AI verdict yet</h2>
+            <p className="mt-1 text-[15px] leading-relaxed text-muted">
+              Everything below was collected from the brand&apos;s public storefront. Add a free Gemini key to get a fit
+              score for Laurence, a plain-English summary, every vendor named and categorized, and a call-prep sheet.
+            </p>
+          </div>
+          <div className="shrink-0">
+            <AnalyzeButton slug={slug} />
+          </div>
+        </div>
+      </Card>
+    );
+  }
+  const score = brief.laurence_fit_score;
+  const color = score >= 8 ? "text-good" : score >= 5 ? "text-warn" : "text-bad";
+  return (
+    <Card className="overflow-hidden">
+      <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-[200px_1fr]">
+        <div className="space-y-2 md:border-r md:border-line md:pr-6">
+          <div className="text-xs font-medium text-subtle">Fit for Laurence</div>
+          <div className="flex items-baseline gap-1">
+            <span className={`text-6xl font-semibold tabular-nums tracking-tight ${color}`}>{score}</span>
+            <span className="text-lg text-subtle">/10</span>
+          </div>
+          <div className={`text-sm font-semibold ${color}`}>{fitLabel(score)}</div>
+          <div className="text-sm text-muted">{brief.martech_maturity_stage.replace(/^Stage \d: /, "")}</div>
+        </div>
+        <div className="min-w-0 space-y-4">
+          <div>
+            <div className="mb-1 text-xs font-medium text-subtle">Summary</div>
+            <p className="text-[15px] leading-relaxed">
+              <Labeled text={brief.executive_summary} />
+            </p>
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-medium text-subtle">Why this score</div>
+            <p className="text-[15px] leading-relaxed text-muted">
+              <Labeled text={brief.laurence_fit_rationale} />
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-sunken/60 px-6 py-3">
+        <span className="text-xs text-subtle">
+          Written by {brief._meta?.model ?? "LLM"}
+          {brief._meta?.generated_at ? ` · ${dateTime(brief._meta.generated_at)}` : ""} · tags mark{" "}
+          <span className="text-accent">facts</span>, <span className="text-good">math</span> and{" "}
+          <span className="text-warn">hypotheses</span>
+        </span>
+        <AnalyzeButton slug={slug} label="Re-run AI brief" compact />
+      </div>
+    </Card>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// Key numbers
+// --------------------------------------------------------------------------- //
+function KeyNumbers({ raw }: { raw: RawSignals }) {
+  const c = raw.catalog;
+  const s = raw.storefront;
+  const d = raw.derived;
+  const vendors = vendorsOf(s);
+  const ratio = d.shipping_threshold_to_median_price_ratio;
+  const products = c.sku_count ?? c.sku_count_estimate;
+  const attribution = d.attribution_stack.map((t) => (t.startsWith("First-party") ? "server-side" : t));
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <Stat
+        label="Products"
+        value={products === null ? "—" : `${c.sku_count === null ? "~" : ""}${num(products)}`}
+        hint={
+          c.sku_count !== null
+            ? `${num(c.variant_count)} variants`
+            : c.sku_count_estimate !== null
+              ? "estimated from sitemap"
+              : "catalog not reachable"
+        }
+      />
+      <Stat
+        label="Median price"
+        value={money(c.price_median, c.currency)}
+        hint={c.price_min !== null ? `${money(c.price_min, c.currency)} – ${money(c.price_max, c.currency)}` : undefined}
+      />
+      <Stat
+        label="Free shipping at"
+        value={
+          s.free_shipping_threshold === null
+            ? "Not found"
+            : s.free_shipping_threshold === 0
+              ? "Every order"
+              : money(s.free_shipping_threshold)
+        }
+        hint={ratio !== null ? `${ratio.toFixed(2)}× the median price` : undefined}
+        tone={ratio !== null && ratio <= 1 ? "warn" : undefined}
+      />
+      <Stat
+        label="Variants on sale"
+        value={pct(c.pct_variants_on_sale)}
+        hint={c.median_discount_pct ? `median markdown ${c.median_discount_pct}%` : undefined}
+        tone={(c.pct_variants_on_sale ?? 0) >= 30 ? "warn" : undefined}
+      />
+      <Stat
+        label="New products, last 90 days"
+        value={c.new_skus_last_90d === null ? "—" : num(c.new_skus_last_90d)}
+        hint={c.new_skus_prev_90d !== null ? `vs ${c.new_skus_prev_90d} in the 90 days before` : "needs the full catalog"}
+      />
+      <Stat
+        label="Marketing vendors"
+        value={num(vendors.length)}
+        hint={attribution.length ? attribution.join(" + ") : "no attribution tool seen"}
+      />
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 01 Profit signals
+// --------------------------------------------------------------------------- //
+function Fact({ title, children, tone }: { title: string; children: ReactNode; tone?: Tone }) {
+  const bar =
+    tone === "warn"
+      ? "before:bg-warn"
+      : tone === "bad"
+        ? "before:bg-bad"
+        : tone === "good"
+          ? "before:bg-good"
+          : "before:bg-line-strong";
+  return (
+    <Card className={`relative min-w-0 p-4 pl-5 before:absolute before:inset-y-4 before:left-0 before:w-[3px] before:rounded-full ${bar}`}>
+      <div className="text-sm font-semibold">{title}</div>
+      <div className="mt-1 text-[15px] leading-relaxed text-muted">{children}</div>
+    </Card>
+  );
+}
+
+function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
+  const c = raw.catalog;
+  const s = raw.storefront;
+  const d = raw.derived;
+  const ratio = d.shipping_threshold_to_median_price_ratio;
+  return (
+    <Section n={1} title="Profit signals" lede="Where margin leaks before ad spend is even counted.">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Fact title="Shipping math" tone={ratio !== null && ratio <= 1 ? "warn" : undefined}>
+          {d.shipping_ratio_interpretation ??
+            (s.free_shipping_threshold === null
+              ? "No free-shipping threshold found on the homepage or product page."
+              : "Median price unknown, so the threshold can't be compared.")}
+          {s.free_shipping_evidence ? (
+            <span className="mt-1 block truncate text-xs text-subtle" title={s.free_shipping_evidence}>
+              Seen on site: “{s.free_shipping_evidence.replace(/^\[[^\]]+\]\s*/, "").slice(0, 140)}”
+            </span>
+          ) : null}
+        </Fact>
+        <Fact title="Discounting" tone={(c.pct_variants_on_sale ?? 0) >= 30 ? "warn" : undefined}>
+          {c.pct_variants_on_sale === null
+            ? "Discount depth needs the full catalog (products.json), which wasn't available."
+            : `${pct(c.pct_variants_on_sale)} of priced variants show a compare-at price${
+                c.median_discount_pct ? `, with a median markdown of ${c.median_discount_pct}%` : ""
+              }.`}
+        </Fact>
+        <Fact title="Subscriptions & bundles">
+          {c.subscription_signals.length || c.bundle_or_multipack_count ? (
+            <>
+              {c.subscription_signals.length ? `${c.subscription_signals.length} subscription signals` : "No subscription signals"}
+              {c.bundle_or_multipack_count !== null ? `, ${c.bundle_or_multipack_count} bundles or multi-packs` : ""}.
+              {c.subscription_signals[0] ? (
+                <span className="mt-1 block truncate text-xs text-subtle">e.g. {c.subscription_signals[0]}</span>
+              ) : null}
+            </>
+          ) : (
+            "No subscription or bundle signals in product titles and tags."
+          )}
+        </Fact>
+        <Fact title="Launch pace">
+          {c.new_skus_last_90d === null
+            ? "Launch dates need the full catalog (products.json), which wasn't available."
+            : `${c.new_skus_last_90d} new products in the last 90 days vs ${c.new_skus_prev_90d ?? "?"} in the 90 days before${
+                d.sku_launch_velocity_ratio !== null ? ` (${d.sku_launch_velocity_ratio}×)` : ""
+              }.`}
+        </Fact>
+      </div>
+      {brief ? (
+        <Card className="p-5">
+          <div className="mb-3 text-sm font-semibold">AI read</div>
+          <Bullets items={brief.unit_economics_and_margin_signals} />
+        </Card>
+      ) : null}
+    </Section>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 02 Tracking & measurement
+// --------------------------------------------------------------------------- //
+function pixelSummary(raw: RawSignals): { title: string; body: string; tone: Tone } {
+  const px = raw.storefront.meta_pixel_audit;
+  const ids = px.pixel_ids_found.length;
+  if (px.duplicate_warning) {
+    return ids > 1
+      ? {
+          title: `${ids} pixels firing`,
+          body: `Pixel IDs ${px.pixel_ids_found.join(", ")} all fire on the site, so conversion events can be split or double counted.`,
+          tone: "bad",
+        }
+      : {
+          title: `PageView fires ${px.pageview_fires_on_load}× per visit`,
+          body: `Pixel ${px.pixel_ids_found[0] ?? ""} sends PageView ${px.pageview_fires_on_load} times on one homepage load. Likely installed twice, which inflates the signal Meta optimizes on.`,
+          tone: "bad",
+        };
+  }
+  if (ids) {
+    const events = Object.keys(px.events_seen).join(", ");
+    return {
+      title: "installed, looks clean",
+      body: `Pixel ${px.pixel_ids_found[0]}${events ? ` sends ${events}` : ""}, one PageView per visit.`,
+      tone: "good",
+    };
+  }
+  if (px.fbevents_script_loaded) {
+    return {
+      title: "loaded, no events seen",
+      body: "The script loads but sent nothing during the visit. It likely waits for cookie consent or fires server-side.",
+      tone: "warn",
+    };
+  }
+  return {
+    title: "not observed",
+    body: "No Meta pixel in the browser: either no Meta ads, or server-side only (Conversions API).",
+    tone: "neutral",
+  };
+}
+
+function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
+  const s = raw.storefront;
+  const fp = s.first_party_tracking;
+  const px = pixelSummary(raw);
+  const attribution = raw.derived.attribution_stack.filter((t) => !t.startsWith("First-party"));
+  return (
+    <Section n={2} title="Tracking & measurement" lede="The data an ad-buying system would optimize on, as the storefront exposes it.">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <Fact title={`Meta pixel: ${px.title}`} tone={px.tone}>
+          {px.body}
+        </Fact>
+        <Fact
+          title={fp.detected ? "Server-side tracking: yes" : "Server-side tracking: not seen"}
+          tone={fp.detected ? "good" : undefined}
+        >
+          {fp.detected
+            ? `Events route through the brand's own domain (${fp.subdomains.join(", ") || "same-origin"}), so some tools are invisible to a browser.`
+            : "No first-party tracking endpoint observed. Measurement appears to rely on browser pixels."}
+        </Fact>
+        <Fact
+          title={attribution.length ? `Attribution: ${attribution.join(", ")}` : "Attribution tool: none seen"}
+          tone={attribution.length ? "good" : undefined}
+        >
+          {attribution.length
+            ? "A multi-touch attribution tool is installed, so they already distrust platform-reported ROAS."
+            : "No Triple Whale, Northbeam, Rockerbox or Elevar observed. Decisions likely rely on in-platform ROAS."}
+          {s.google_tag_ids.length ? (
+            <span className="mt-1 block truncate text-xs text-subtle" title={s.google_tag_ids.join(", ")}>
+              Google tags: {s.google_tag_ids.join(", ")}
+            </span>
+          ) : null}
+        </Fact>
+      </div>
+      <Vendors raw={raw} brief={brief} />
+    </Section>
+  );
+}
+
+const KIND_LABEL: Record<VendorHit["kind"], string> = {
+  third_party: "",
+  first_party_subdomain: "on brand's subdomain",
+  cloud_cdn: "cloud host",
+  shopify_app_extension: "Shopify app",
+};
+
+type ToolClass = FounderBrief["discovered_tools_breakdown"][number];
+
+function classify(vendors: VendorHit[], brief: FounderBrief | null): Map<string, ToolClass> {
+  const out = new Map<string, ToolClass>();
+  const entries = brief?.discovered_tools_breakdown ?? [];
+  const exact = new Map(entries.map((t) => [t.tool_or_domain.trim().toLowerCase(), t]));
+  for (const v of vendors) {
+    const key = v.domain.toLowerCase();
+    const hit = exact.get(key) ?? entries.find((t) => t.tool_or_domain.toLowerCase().includes(key));
+    if (hit) out.set(v.domain, hit);
+  }
+  return out;
+}
+
+function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
+  const s = raw.storefront;
+  const vendors = vendorsOf(s);
+  const legacy = !Array.isArray(s.vendors);
+  const cls = classify(vendors, brief);
+  const classified = cls.size > 0;
+
+  if (!legacy && vendors.length === 0) {
+    return (
+      <Notice>
+        {s.status !== "unavailable" && s.requests_captured >= 25
+          ? `No third-party vendors. Across ${num(s.requests_captured)} requests the store only loaded ${s.platform} built-ins: no ad pixels, email/SMS, reviews or attribution tools. Typical of a very small or early-stage store.`
+          : "No vendors captured (see caveats)."}
+      </Notice>
+    );
+  }
+
+  // Group by AI category when classified, else one list by request volume.
+  const groups = new Map<string, VendorHit[]>();
+  for (const v of [...vendors].sort((a, b) => b.requests - a.requests)) {
+    const key = classified ? (cls.get(v.domain)?.category ?? "Unclassified") : "all";
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  }
+  const last = (k: string) => k === "Unknown" || k === "Unclassified";
+  const ordered = [...groups.entries()].sort((a, b) =>
+    last(a[0]) !== last(b[0]) ? (last(a[0]) ? 1 : -1) : b[1].length - a[1].length,
+  );
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+        <div>
+          <div className="text-sm font-semibold">Every vendor the storefront contacts ({vendors.length})</div>
+          <div className="text-xs text-subtle">
+            Homepage + one product page · {num(s.requests_after_funnel)} of {num(s.requests_captured)} requests · fonts
+            and public code CDNs excluded
+          </div>
+        </div>
+        {classified ? (
+          <Pill tone="good">
+            Named by AI · {cls.size}/{vendors.length}
+          </Pill>
+        ) : (
+          <Pill>Raw domains · the AI brief names them</Pill>
+        )}
+      </div>
+      {legacy ? (
+        <p className="border-b border-line px-5 py-2 text-xs text-warn">
+          Saved before full vendor capture. Regenerate this brief to see every vendor with request counts.
+        </p>
+      ) : null}
+      <div className="max-h-[36rem] overflow-y-auto px-5 py-2">
+        {ordered.map(([group, list]) => (
+          <div key={group} className="py-2">
+            {classified ? (
+              <div className="mb-1 text-xs font-semibold text-subtle">
+                {group} <span className="font-normal">· {list.length}</span>
+              </div>
+            ) : null}
+            <ul className="divide-y divide-line">
+              {list.map((v) => {
+                const c = cls.get(v.domain);
+                const named = c?.vendor && c.vendor !== "Unknown" ? c.vendor : null;
+                return (
+                  <li key={v.domain} className="flex items-start justify-between gap-4 py-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        {named ? <span className="text-[15px] font-medium">{named}</span> : null}
+                        <span className={named ? "break-all font-mono text-xs text-subtle" : "break-all font-mono text-sm"}>{v.domain}</span>
+                        {KIND_LABEL[v.kind] ? <span className="text-xs text-warn">{KIND_LABEL[v.kind]}</span> : null}
+                      </div>
+                      {c?.significance && c.significance !== "Unidentified" ? (
+                        <p className="text-sm text-muted">{c.significance}</p>
+                      ) : v.sample_urls[0] ? (
+                        <p className="truncate font-mono text-[11px] text-subtle" title={v.sample_urls.join("\n")}>
+                          {v.sample_urls[0]}
+                        </p>
+                      ) : null}
+                    </div>
+                    {v.requests ? (
+                      <span className="shrink-0 pt-0.5 text-xs tabular-nums text-subtle">{v.requests} req</span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 03 Call prep
+// --------------------------------------------------------------------------- //
+function CallPrep({ brief }: { brief: FounderBrief | null }) {
+  return (
+    <Section n={3} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
+      {!brief ? (
+        <Notice>Call prep is written by the AI brief. Add an LLM key and generate it from the top of this page.</Notice>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-3">
+            {brief.discovery_questions_for_founders.map((q, i) => (
+              <Card key={i} className="flex gap-4 p-4">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+                  {i + 1}
+                </span>
+                <p className="text-[15px] leading-relaxed">
+                  <Labeled text={q} />
+                </p>
+              </Card>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Card className="p-5">
+              <div className="mb-3 text-sm font-semibold">Likely objections</div>
+              <Bullets items={brief.likely_sales_objections} />
+            </Card>
+            <Card className="p-5">
+              <div className="mb-3 text-sm font-semibold">Back-of-envelope math</div>
+              <Bullets items={brief.back_of_envelope_pitch_math.assumptions} />
+              {brief.back_of_envelope_pitch_math.estimated_opportunity_note ? (
+                <div className="mt-4 rounded-lg bg-sunken p-3 text-[15px] leading-relaxed">
+                  <Labeled text={brief.back_of_envelope_pitch_math.estimated_opportunity_note} />
+                </div>
+              ) : null}
+            </Card>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 04 Caveats + raw data
+// --------------------------------------------------------------------------- //
+function Caveats({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
+  return (
+    <Section n={4} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Card className="p-5">
+          <div className="mb-3 text-sm font-semibold">Where this might be wrong</div>
+          {brief ? (
+            <Bullets items={brief.where_this_brief_might_be_wrong} />
+          ) : (
+            <Bullets items={raw.storefront.observability_notes} empty="No notes." />
+          )}
+        </Card>
+        <Card className="p-5">
+          <div className="mb-3 text-sm font-semibold">
+            Data gaps <span className="font-normal text-subtle">({raw.data_gaps.length})</span>
+          </div>
+          {raw.data_gaps.length ? (
+            <ul className="space-y-1.5 text-sm text-muted">
+              {raw.data_gaps.map((g, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="text-warn">•</span>
+                  <span>{g.replace(/^(catalog|storefront): /, "")}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">Every source responded.</p>
+          )}
+          {brief && raw.storefront.observability_notes.length ? (
+            <p className="mt-3 border-t border-line pt-3 text-xs text-subtle">{raw.storefront.observability_notes.at(-1)}</p>
+          ) : null}
+        </Card>
+      </div>
+    </Section>
+  );
+}
+
+function RawData({ record }: { record: BriefRecord }) {
+  const raw = record.raw_signals;
+  return (
+    <details className="group rounded-xl border border-line bg-surface">
+      <summary className="flex cursor-pointer items-center justify-between px-5 py-3 text-sm text-muted hover:text-fg">
+        <span>
+          <span className="mr-2 inline-block transition-transform group-open:rotate-90">▸</span>
+          Raw collected data (JSON)
+        </span>
+        <span className="text-xs text-subtle">
+          {(JSON.stringify(raw).length / 1024).toFixed(1)} KB · collected in {raw.durations_s?.total ?? "?"}s
+        </span>
+      </summary>
+      <pre className="max-h-[70vh] overflow-auto border-t border-line p-4 font-mono text-[11px] leading-relaxed text-muted">
+        {JSON.stringify({ raw_signals: raw, brief_data: record.brief_data }, null, 2)}
+      </pre>
+    </details>
+  );
+}

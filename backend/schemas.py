@@ -1,0 +1,200 @@
+"""Pydantic models for Phase 1 (collection) signals.
+
+Every collector returns one of these models, never raises, and records any
+missing or blocked source in its own ``data_gaps`` list. Fields that could not be
+observed stay ``None`` / empty. Nothing is filled in with a guess.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+CollectorStatus = Literal["ok", "partial", "unavailable"]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+# --------------------------------------------------------------------------- #
+# Catalog
+# --------------------------------------------------------------------------- #
+class CategoryCount(BaseModel):
+    name: str
+    count: int
+
+
+class CatalogSignals(BaseModel):
+    status: CollectorStatus = "unavailable"
+    catalog_method: str | None = Field(
+        default=None,
+        description="Which waterfall tier produced the data, e.g. 'Tier 1: Shopify products.json'.",
+    )
+    input_domain: str
+    resolved_domain: str | None = None
+    redirect_chain: list[str] = Field(default_factory=list)
+    currency: str | None = None
+
+    # Counts
+    sku_count: int | None = Field(
+        default=None, description="Tier 1: exact count of published products returned by products.json."
+    )
+    sku_count_estimate: int | None = Field(
+        default=None, description="Tier 2: product-like URLs found in the sitemap (an estimate)."
+    )
+    sku_count_capped: bool = Field(
+        default=False, description="True if pagination stopped before the end of the catalog."
+    )
+    variant_count: int | None = None
+    shop_published_products_count: int | None = Field(
+        default=None, description="From Shopify /meta.json when exposed."
+    )
+
+    # Pricing (store currency; $0 variants ignored)
+    price_min: float | None = None
+    price_median: float | None = None
+    price_max: float | None = None
+    price_basis: str | None = Field(
+        default=None, description="What the price stats were computed over (variants, JSON-LD offers, page text)."
+    )
+    price_sample_size: int = 0
+    pct_variants_on_sale: float | None = Field(
+        default=None, description="Share of priced variants with compare_at_price > price (0-100)."
+    )
+    median_discount_pct: float | None = Field(
+        default=None, description="Median markdown depth across on-sale variants (0-100)."
+    )
+
+    # Merchandising
+    categories: list[CategoryCount] = Field(default_factory=list)
+    subscription_signals: list[str] = Field(default_factory=list)
+    bundle_or_multipack_count: int | None = None
+    sample_product_urls: list[str] = Field(default_factory=list)
+    sample_product_titles: list[str] = Field(default_factory=list)
+
+    # SKU launch velocity (Tier 1 only, from product created_at)
+    new_skus_last_90d: int | None = None
+    new_skus_prev_90d: int | None = None
+    newest_product_created_at: str | None = None
+    oldest_product_created_at: str | None = None
+
+    # Tier 2 / Tier 3 specifics
+    sitemaps_fetched: list[str] = Field(default_factory=list)
+    jsonld_products_parsed: int | None = None
+    page_text_source_url: str | None = None
+    page_text_excerpt: str | None = Field(default=None, description="Tier 3 visible text, <=3,000 chars.")
+
+    notes: list[str] = Field(default_factory=list)
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Storefront
+# --------------------------------------------------------------------------- #
+class MetaPixelAudit(BaseModel):
+    pixel_ids_found: list[str] = Field(default_factory=list, description="Unique ids seen on facebook.com/tr pings.")
+    pixel_ids_configured: list[str] = Field(
+        default_factory=list, description="Ids seen in connect.facebook.net/signals/config/<id> loads."
+    )
+    pageview_fires_on_load: int = Field(default=0, description="PageView pings during the homepage visit.")
+    pageview_by_pixel: dict[str, int] = Field(default_factory=dict)
+    events_seen: dict[str, int] = Field(default_factory=dict, description="All `ev` values across visited pages.")
+    total_pixel_pings: int = 0
+    fbevents_script_loaded: bool = False
+    duplicate_warning: bool = False
+    notes: list[str] = Field(default_factory=list)
+
+
+class FirstPartyTracking(BaseModel):
+    detected: bool = False
+    subdomains: list[str] = Field(default_factory=list, description="First-party subdomains that look like tracking endpoints.")
+    evidence: list[str] = Field(default_factory=list)
+    custom_subdomains_seen: list[str] = Field(
+        default_factory=list, description="Other non-standard first-party subdomains (not flagged)."
+    )
+
+
+class VendorHit(BaseModel):
+    """One external vendor the storefront talked to (unclassified; the LLM names/categorizes it)."""
+
+    domain: str = Field(
+        description="Vendor key: registrable domain, a first-party subdomain (CNAME'd vendor), a cloud CDN host, "
+        "or shopify-app-extension/<app-handle>."
+    )
+    kind: Literal["third_party", "first_party_subdomain", "cloud_cdn", "shopify_app_extension"] = "third_party"
+    requests: int = 0
+    resource_types: list[str] = Field(default_factory=list)
+    pages: list[str] = Field(default_factory=list, description="Where it was seen: home, pdp.")
+    hosts: list[str] = Field(default_factory=list)
+    sample_urls: list[str] = Field(default_factory=list, description="host+path, query stripped.")
+
+
+class StorefrontSignals(BaseModel):
+    status: CollectorStatus = "unavailable"
+    input_domain: str
+    final_url: str | None = None
+    final_domain: str | None = None
+    http_status: int | None = None
+    page_title: str | None = None
+
+    platform: str = "Custom / Unknown"
+    platform_evidence: list[str] = Field(default_factory=list)
+
+    vendors: list[VendorHit] = Field(
+        default_factory=list, description="Every external vendor observed, most requests first (unclassified)."
+    )
+    vendors_total: int = 0
+    google_tag_ids: list[str] = Field(default_factory=list)
+    first_party_tracking: FirstPartyTracking = Field(default_factory=FirstPartyTracking)
+    meta_pixel_audit: MetaPixelAudit = Field(default_factory=MetaPixelAudit)
+    observability_notes: list[str] = Field(default_factory=list)
+
+    homepage_text: str | None = Field(default=None, description="Cleaned visible homepage text, <=2,500 chars.")
+    free_shipping_threshold: float | None = Field(
+        default=None, description="0.0 = free shipping on all orders; None = not observed."
+    )
+    free_shipping_evidence: str | None = None
+
+    pages_visited: list[str] = Field(default_factory=list)
+    sample_product_url_used: str | None = None
+    requests_captured: int = 0
+    requests_after_funnel: int = 0
+
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Derived + unified
+# --------------------------------------------------------------------------- #
+class DerivedMetrics(BaseModel):
+    free_shipping_threshold: float | None = None
+    price_median: float | None = None
+    shipping_threshold_to_median_price_ratio: float | None = Field(
+        default=None, description="free_shipping_threshold / price_median (units of median-priced items to qualify)."
+    )
+    shipping_ratio_interpretation: str | None = None
+    sku_launch_velocity_ratio: float | None = Field(
+        default=None, description="new_skus_last_90d / new_skus_prev_90d."
+    )
+    attribution_stack: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class RawSignals(BaseModel):
+    brand_name: str
+    input_domain: str
+    resolved_domain: str | None = None
+    collected_at: str = Field(default_factory=utc_now_iso)
+    collection_mode: str = "local_full"
+
+    catalog: CatalogSignals
+    storefront: StorefrontSignals
+    derived: DerivedMetrics = Field(default_factory=DerivedMetrics)
+
+    data_gaps: list[str] = Field(default_factory=list)
+    durations_s: dict[str, float] = Field(default_factory=dict)

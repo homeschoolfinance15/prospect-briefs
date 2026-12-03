@@ -1,0 +1,23 @@
+# Laurence D2C Founder Briefing Agent: backend dependencies
+# Python 3.11+. Free, open-source collection tooling only (no paid scraping/search APIs).
+
+# --- Collection ---
+httpx[http2]>=0.27,<1
+beautifulsoup4>=4.12
+lxml>=5.2
+playwright>=1.47
+
+# --- Core ---
+pydantic>=2.7,<3
+python-dotenv>=1.0
+
+# --- LLM (any OpenAI-compatible endpoint: Gemini, Groq, OpenAI) ---
+openai>=1.40
+
+# --- API ---
+fastapi>=0.111
+uvicorn[standard]>=0.30
+
+# --- MySQL (TiDB Cloud Serverless / Aiven / self-hosted) ---
+pymysql>=1.1
+cryptography>=42

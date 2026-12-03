@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Secrets
+.env
+.env.local
+*.pem
+
+# Local data (JSON brief store, smoke-test output)
+backend/data/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Written by `next dev` for coding agents
+frontend/AGENTS.md
+frontend/CLAUDE.md

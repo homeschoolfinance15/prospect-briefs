@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* Semantic color tokens (light theme); components only use these. */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg: #f6f6f4;
+  --color-surface: #ffffff;
+  --color-sunken: #f1f1ee;
+  --color-fg: #17171a;
+  --color-muted: #4f4f57;
+  --color-subtle: #85858e;
+  --color-line: #e3e3e0;
+  --color-line-strong: #cfcfcb;
+  --color-accent: #2251d1;
+  --color-accent-soft: #eef2fd;
+  --color-good: #157a3c;
+  --color-good-soft: #eaf7ef;
+  --color-warn: #a45a07;
+  --color-warn-soft: #fdf5e6;
+  --color-bad: #b42323;
+  --color-bad-soft: #fcefee;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
