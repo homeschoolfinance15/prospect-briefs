@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AnalyzeButton, CopyMarkdownButton } from "@/components/BriefClient";
+import RoasCalculator from "@/components/RoasCalculator";
+import type { SiteInputs } from "@/lib/roas";
 import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
 import { getBrief } from "@/lib/briefs";
 import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
@@ -32,11 +34,12 @@ export default async function BriefPage({ params }: { params: Promise<{ slug: st
 
   return (
     <div className="mx-auto max-w-5xl space-y-12">
-      <Header record={record} markdown={briefToMarkdown(record)} />
+      <Header record={record} markdown={briefToMarkdown(record)} roas={{ slug: record.slug, site: siteInputs(raw) }} />
       <Verdict slug={record.slug} brief={brief} />
       <KeyNumbers raw={raw} />
       <AmazonChannels raw={raw} />
       <ProfitSignals raw={raw} brief={brief} />
+      <BreakEven slug={record.slug} site={siteInputs(raw)} />
       <Tracking raw={raw} brief={brief} />
       <CallPrep brief={brief} />
       <Caveats raw={raw} brief={brief} />
@@ -56,7 +59,23 @@ function BackLink() {
   );
 }
 
-function Header({ record, markdown }: { record: BriefRecord; markdown: string }) {
+function siteInputs(raw: RawSignals): SiteInputs {
+  return {
+    aov: raw.catalog.price_median,
+    discountPct: raw.catalog.median_discount_pct,
+    freeShippingThreshold: raw.storefront.free_shipping_threshold,
+  };
+}
+
+function BreakEven({ slug, site }: { slug: string; site: SiteInputs }) {
+  return (
+    <Section n={3} title="Break-even ROAS" lede="What ROAS the median order needs to break even, at assumptions you set. Calculated in your browser.">
+      <RoasCalculator slug={slug} site={site} />
+    </Section>
+  );
+}
+
+function Header({ record, markdown, roas }: { record: BriefRecord; markdown: string; roas: { slug: string; site: SiteInputs } }) {
   const raw = record.raw_signals;
   const resolved = raw.resolved_domain && raw.resolved_domain !== record.domain ? raw.resolved_domain : null;
   const meta = [raw.storefront.platform, catalogSource(raw.catalog.catalog_method), `${isHttp(raw) ? "Scanned" : "Collected"} ${longDate(raw.collected_at)}`];
@@ -83,7 +102,7 @@ function Header({ record, markdown }: { record: BriefRecord; markdown: string })
             ))}
           </p>
         </div>
-        <CopyMarkdownButton markdown={markdown} />
+        <CopyMarkdownButton markdown={markdown} roas={roas} />
       </div>
     </header>
   );
@@ -454,7 +473,7 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
   const endpoint = fp.evidence[0]?.replace(/\s*\([^)]*\)\s*$/, "");
   return (
     <Section
-      n={3}
+      n={4}
       title="Tracking & measurement"
       lede={
         isHttp(raw)
@@ -700,7 +719,7 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
 // --------------------------------------------------------------------------- //
 function CallPrep({ brief }: { brief: FounderBrief | null }) {
   return (
-    <Section n={4} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
+    <Section n={5} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
       {!brief ? (
         <Notice>Call prep is written by the AI brief. Add an LLM key and generate it from the top of this page.</Notice>
       ) : (
@@ -743,7 +762,7 @@ function CallPrep({ brief }: { brief: FounderBrief | null }) {
 // --------------------------------------------------------------------------- //
 function Caveats({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
   return (
-    <Section n={5} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
+    <Section n={6} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
           <div className="mb-3 text-sm font-semibold">Where this might be wrong</div>

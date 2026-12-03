@@ -14,6 +14,9 @@ Enter a website, or paste a list of up to 25. In about 1–6 seconds per site yo
 - **Tracking & measurement:** every Meta pixel ID and where it's configured (theme code, Shopify pixel config,
   GTM). Each Google Tag Manager container decoded into tag types and IDs. Shopify app and custom pixels. Every
   vendor referenced, labeled by where it was found.
+- **Break-even ROAS calculator:** order value and discount from the site, your assumptions for COGS,
+  shipping, payment fees and returns. It shows the ROAS where the median order breaks even, profit or loss per
+  $1,000 of ad spend at 1.5–4× ROAS, and the effect of the free-shipping threshold. It runs in the browser.
 - **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and categorized,
   and call prep with discovery questions, likely objections and back-of-envelope math.
 
@@ -22,8 +25,8 @@ tagged **fact**, **math** or **hypothesis**. Anything that couldn't be collected
 
 ![A brief](docs/brief.png)
 
-**Batch mode** (`/batch`): paste brands, scan them side by side, sort by Amazon signals / ad channels / catalog
-size, export CSV, save all.
+**Batch mode** (`/batch`): paste brands, scan them side by side (including break-even ROAS at default
+assumptions), sort by Amazon signals / ad channels / catalog size, export CSV, save all.
 
 ![Batch mode](docs/batch.png)
 
@@ -45,6 +48,7 @@ frontend/
     amazon.ts          Amazon signals on the brand's own pages (amazon.com is never fetched)
     channels.ts        ad-platform tag signatures → "tracking tags found for"
     pipeline.ts        orchestration: timeouts, data gaps, vendor grouping, derived math
+  lib/roas.ts          break-even ROAS math (pure functions)
   lib/analyze.ts       AI brief via any OpenAI-compatible API (Gemini by default)
   lib/briefs.ts        storage: MySQL (MYSQL_URL) or local JSON files
 backend/               optional local "deep scan" with a real browser (see below)

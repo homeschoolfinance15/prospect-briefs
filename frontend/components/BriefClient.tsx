@@ -4,12 +4,20 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button } from "@/components/ui";
+import { roasMarkdown } from "@/lib/markdown";
+import type { SiteInputs } from "@/lib/roas";
+import { getRoasState } from "@/lib/roas-state";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 
 /** "Copy Brief as Markdown" (markdown is built on the server and passed in). */
-export function CopyMarkdownButton({ markdown }: { markdown: string }) {
+export function CopyMarkdownButton({ markdown, roas }: { markdown: string; roas?: { slug: string; site: SiteInputs } }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
+    if (roas) {
+      const st = getRoasState();
+      const aov = roas.slug in st.aovBySlug ? st.aovBySlug[roas.slug] : roas.site.aov;
+      markdown = markdown.replace(/\n## Data gaps/, `${roasMarkdown(roas.site, st.assumptions, aov)}\n## Data gaps`);
+    }
     try {
       await navigator.clipboard.writeText(markdown);
       setState("copied");

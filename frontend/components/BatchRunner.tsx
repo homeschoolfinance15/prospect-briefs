@@ -6,7 +6,10 @@ import { inputCls, useHealth } from "@/components/GenerateForm";
 import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
+import { computeRoas, DEFAULT_ASSUMPTIONS, describeAssumptions } from "@/lib/roas";
 import type { FounderBrief, RawSignals } from "@/lib/types";
+
+const ROAS_TOOLTIP = `Default assumptions: ${describeAssumptions(DEFAULT_ASSUMPTIONS)}; shipping brand-paid when the order clears the free-shipping threshold (or when no threshold was found). Order value = catalog median price, discount = median markdown.`;
 
 const MAX_ROWS = 25;
 const CONCURRENCY = 3;
@@ -25,7 +28,7 @@ interface Row {
   slug?: string;
 }
 
-type SortKey = "default" | "brand" | "products" | "median" | "onSale" | "freeShip" | "channels" | "amazon" | "vendors" | "fit";
+type SortKey = "default" | "brand" | "products" | "median" | "onSale" | "freeShip" | "channels" | "amazon" | "vendors" | "fit" | "roas";
 
 function parseLines(text: string): { brand: string; domain: string }[] {
   const out: { brand: string; domain: string }[] = [];
@@ -61,6 +64,10 @@ function cells(r: Row) {
     vendors: raw?.storefront.vendors?.length ?? null,
     fit: r.brief?.laurence_fit_score ?? null,
     gaps: raw?.data_gaps.length ?? null,
+    roas:
+      c?.price_median && c.price_median > 0
+        ? computeRoas(c.price_median, { discountPct: c.median_discount_pct, freeShippingThreshold: raw?.storefront.free_shipping_threshold ?? null }, DEFAULT_ASSUMPTIONS)
+        : null,
   };
 }
 
@@ -158,7 +165,7 @@ export default function BatchRunner() {
   }
 
   function exportCsv() {
-    const header = ["brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals", "attribution_tools", "vendors", "fit_score", "data_gaps", "status", "brief_url"];
+    const header = ["brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals", "attribution_tools", "vendors", "break_even_roas_default_assumptions", "fit_score", "data_gaps", "status", "brief_url"];
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? "" : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -169,7 +176,7 @@ export default function BatchRunner() {
       lines.push(
         [
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
-          c.attribution.join("; "), c.vendors, c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
+          c.attribution.join("; "), c.vendors, c.roas ? (c.roas.breakEvenRoas === null ? "loss before ads" : c.roas.breakEvenRoas.toFixed(2)) : "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
           r.slug ? `${location.origin}/brief/${r.slug}` : "",
         ].map(esc).join(","),
       );
@@ -204,6 +211,8 @@ export default function BatchRunner() {
           return c.vendors ?? -1;
         case "fit":
           return c.fit ?? -1;
+        case "roas":
+          return c.roas ? (c.roas.breakEvenRoas ?? 99) : -1;
         default:
           return 0;
       }
@@ -224,8 +233,8 @@ export default function BatchRunner() {
   }, [rows, sort]);
 
   const doneCount = rows.filter((r) => r.status === "done" || r.status === "error").length;
-  const th = (k: SortKey, label: string, align = "text-right") => (
-    <th className={`whitespace-nowrap px-3 py-2 font-medium ${align}`}>
+  const th = (k: SortKey, label: string, align = "text-right", title?: string) => (
+    <th className={`whitespace-nowrap px-3 py-2 font-medium ${align}`} title={title}>
       <button
         type="button"
         onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? (s.dir === 1 ? -1 : 1) : k === "brand" ? 1 : -1 }))}
@@ -302,7 +311,7 @@ export default function BatchRunner() {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-sm">
+            <table className="w-full min-w-[1080px] text-sm">
               <thead className="bg-sunken/60 text-xs text-subtle">
                 <tr>
                   {th("brand", "Brand", "text-left")}
@@ -314,6 +323,7 @@ export default function BatchRunner() {
                   {th("amazon", "Amazon signals", "text-left")}
                   <th className="px-3 py-2 text-left font-medium">Attribution</th>
                   {th("vendors", "Vendors")}
+                  {th("roas", "Break-even ROAS ⓘ", "text-right", ROAS_TOOLTIP)}
                   {withAi ? th("fit", "Fit") : null}
                 </tr>
               </thead>
@@ -364,6 +374,9 @@ export default function BatchRunner() {
                       </td>
                       <td className="px-3 py-2.5 text-xs text-muted">{r.raw ? c.attribution.join(", ") || "—" : null}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{c.vendors ?? "—"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums" title={ROAS_TOOLTIP}>
+                        {c.roas ? (c.roas.breakEvenRoas === null ? <span className="text-bad">loss</span> : `${c.roas.breakEvenRoas.toFixed(2)}×`) : "—"}
+                      </td>
                       {withAi ? <td className="px-3 py-2.5 text-right tabular-nums">{c.fit ?? "—"}</td> : null}
                     </tr>
                   );
