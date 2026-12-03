@@ -119,4 +119,4 @@ renderer, a request cap per page) and one collection runs at a time.
 - Ad counts are a proxy for activity, not spend. Meta stats (age, formats, landing, offers) cover the ads parsed
   (up to 100), not every active ad; Ad Library start dates count relaunched, duplicated and DCO ads as new. A
   brand advertising under a page whose name and links don't match it is reported as not found, not as 0.
-- Not deployed yet: the backend needs a host with a browser and about 1 GB of memory.
+- A local tool: both processes run on your machine (the backend needs a real browser and about 1 GB of memory).
