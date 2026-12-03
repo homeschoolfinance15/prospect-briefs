@@ -6,9 +6,6 @@ import { backendBase, backendDownMessage, backendHeaders } from "@/lib/backend";
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// A scan streams through here for about a minute (a few with the AI verdict). On Vercel this is capped by the
-// plan's function limit; a request cut short shows as a dropped connection (try again, or skip the AI step).
-export const maxDuration = 300;
 
 const ROUTES: { method: string; match: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   { method: "GET", match: /^health$/, to: () => "/health" },

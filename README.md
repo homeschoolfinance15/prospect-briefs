@@ -91,12 +91,6 @@ Docker needed), deploys them, and prints the site URL. The api is public but eve
 a random `X-Backend-Token` that only the site's server knows. Both services scale to zero when idle, so you
 pay mainly while scans run.
 
-**Site on Vercel instead:** run the script with `SKIP_WEB=1` to deploy only the backend. Then import the repo
-in Vercel with **Root Directory** `frontend` and set `BACKEND_URL` (the backend's Cloud Run URL) and
-`BACKEND_TOKEN` (`gcloud secrets versions access latest --secret=pb-backend-token`). Scans stream through a
-Vercel function that allows up to 300 s (`maxDuration`); on a plan with a lower limit, long scans with the AI
-verdict can be cut off (the page says the connection dropped; run it again or skip the AI step).
-
 **Storage:** Cloud Run's disk is temporary. Set `MYSQL_URL` to keep briefs: a free
 [TiDB Cloud Serverless](https://tidbcloud.com) database works (MySQL-compatible), or Cloud SQL for MySQL. The
 table is created on first use.
