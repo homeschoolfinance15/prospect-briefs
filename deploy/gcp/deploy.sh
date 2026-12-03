@@ -7,6 +7,8 @@
 #   PROJECT_ID=my-gcp-project ./deploy/gcp/deploy.sh
 # Optional environment:
 #   REGION=us-central1       Cloud Run region
+#   SKIP_WEB=1               deploy only the backend (host the site on Vercel instead; the script prints the
+#                            two environment variables to set there)
 #   MYSQL_URL=mysql://...    strongly recommended: Cloud Run's disk is temporary, so without a database saved
 #                            briefs disappear when the instance restarts (see README, "Deploy to Google Cloud")
 #   LLM_API_KEY=...          server-side Gemini key, so visitors get AI verdicts without pasting their own
@@ -65,6 +67,15 @@ gcloud run deploy "$API" --source backend --region "$REGION" \
   --set-secrets "$API_SECRETS" \
   --allow-unauthenticated --quiet
 API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value(status.url)')
+
+if [ -n "${SKIP_WEB:-}" ]; then
+  echo
+  echo "Backend: $API_URL"
+  echo "Site: not deployed (SKIP_WEB). In Vercel (Root Directory: frontend), set these environment variables:"
+  echo "   BACKEND_URL   = $API_URL"
+  echo "   BACKEND_TOKEN = the output of: gcloud secrets versions access latest --secret=pb-backend-token"
+  exit 0
+fi
 
 echo "== Site: build + deploy $WEB"
 gcloud run deploy "$WEB" --source frontend --region "$REGION" \
