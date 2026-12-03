@@ -1,5 +1,5 @@
 import { catalogSource, fitLabel, longDate, money, num, pct } from "./format";
-import { computeRoas, describeAssumptions, formatRoas, profitPer1000, ROAS_LEVELS, thresholdComparison, type RoasAssumptions, type SiteInputs } from "./roas";
+import { explainRoas, explanationLines, formatRoas, thresholdComparison, type RoasAssumptions, type SiteInputs } from "./roas";
 import { hasBrief, vendorsOf, type BriefRecord } from "./types";
 
 function eidNote(px: BriefRecord["raw_signals"]["storefront"]["meta_pixel_audit"]): string {
@@ -100,18 +100,10 @@ export function briefToMarkdown(record: BriefRecord): string {
 export function roasMarkdown(site: SiteInputs, a: RoasAssumptions, aov: number | null): string {
   const out = ["", "## Break-even ROAS (calculator)"];
   if (!aov || aov <= 0) return [...out, "- No average order value available."].join("\n") + "\n";
-  const inputs = { discountPct: site.discountPct, freeShippingThreshold: site.freeShippingThreshold };
-  const r = computeRoas(aov, inputs, a);
-  out.push(
-    `- From the site: average order value $${aov.toFixed(2)}${aov === site.aov ? " (catalog median price)" : " (edited)"}; average discount ${site.discountPct ?? 0}%; free-shipping threshold ${site.freeShippingThreshold === null ? "not found" : site.freeShippingThreshold === 0 ? "every order" : "$" + site.freeShippingThreshold.toFixed(2)}`,
-    `- Assumptions: ${describeAssumptions(a)}; shipping: ${r.shippingReason}`,
-    `- Break-even ROAS ≈ ${formatRoas(r)} at these assumptions; contribution $${r.contribution.toFixed(2)} per order on $${r.collected.toFixed(2)} collected (${(r.margin * 100).toFixed(1)}% margin)`,
-    `- Profit per $1,000 of ad spend: ${ROAS_LEVELS.map((x) => {
-      const p = Math.round(profitPer1000(r.margin, x));
-      return `${x}× → ${p < 0 ? "−" : "+"}$${Math.abs(p).toLocaleString("en-US")}`;
-    }).join(", ")}`,
-  );
-  const cmp = thresholdComparison(inputs, a);
-  if (cmp) out.push(`- Break-even ROAS just under the threshold: ${formatRoas(cmp.under)}; just over: ${formatRoas(cmp.over)}`);
+  const ex = explainRoas(site, a, aov);
+  out.push(`Break-even ROAS ≈ ${formatRoas(ex.result)} at these assumptions. Computed from the inputs below, not from the brand's actual costs.`, "");
+  out.push(...explanationLines(ex).map((l) => (l.startsWith("  ") ? `  - ${l.trim()}` : `- ${l}`)));
+  const cmp = thresholdComparison({ discountPct: site.discountPct, freeShippingThreshold: site.freeShippingThreshold }, a);
+  if (cmp) out.push(`- At the free-shipping threshold: just under it ${formatRoas(cmp.under)}, just over it ${formatRoas(cmp.over)}`);
   return out.join("\n") + "\n";
 }

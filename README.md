@@ -17,6 +17,8 @@ Enter a website, or paste a list of up to 25. In about 1–6 seconds per site yo
 - **Break-even ROAS calculator:** order value and discount from the site, your assumptions for COGS,
   shipping, payment fees and returns. It shows the ROAS where the median order breaks even, profit or loss per
   $1,000 of ad spend at 1.5–4× ROAS, and the effect of the free-shipping threshold. It runs in the browser.
+  Every step is shown with its formula and the source of each input (from the site, your assumption, or not
+  found), on the page, in the Markdown export and in the batch table.
 - **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and categorized,
   and call prep with discovery questions, likely objections and back-of-envelope math.
 

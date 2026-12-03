@@ -6,7 +6,7 @@ import { inputCls, useHealth } from "@/components/GenerateForm";
 import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
-import { computeRoas, DEFAULT_ASSUMPTIONS, describeAssumptions } from "@/lib/roas";
+import { DEFAULT_ASSUMPTIONS, describeAssumptions, explainRoas, explanationLines, type Explanation } from "@/lib/roas";
 import type { FounderBrief, RawSignals } from "@/lib/types";
 
 const ROAS_TOOLTIP = `Default assumptions: ${describeAssumptions(DEFAULT_ASSUMPTIONS)}; shipping brand-paid when the order clears the free-shipping threshold (or when no threshold was found). Order value = catalog median price, discount = median markdown.`;
@@ -29,6 +29,10 @@ interface Row {
 }
 
 type SortKey = "default" | "brand" | "products" | "median" | "onSale" | "freeShip" | "channels" | "amazon" | "vendors" | "fit" | "roas";
+
+function roasTooltip(ex: Explanation): string {
+  return `${ROAS_TOOLTIP}\n\n${explanationLines(ex).join("\n")}\n\nClick the value to expand.`;
+}
 
 function parseLines(text: string): { brand: string; domain: string }[] {
   const out: { brand: string; domain: string }[] = [];
@@ -64,9 +68,13 @@ function cells(r: Row) {
     vendors: raw?.storefront.vendors?.length ?? null,
     fit: r.brief?.laurence_fit_score ?? null,
     gaps: raw?.data_gaps.length ?? null,
-    roas:
+    roasEx:
       c?.price_median && c.price_median > 0
-        ? computeRoas(c.price_median, { discountPct: c.median_discount_pct, freeShippingThreshold: raw?.storefront.free_shipping_threshold ?? null }, DEFAULT_ASSUMPTIONS)
+        ? explainRoas(
+            { aov: c.price_median, discountPct: c.median_discount_pct, freeShippingThreshold: raw?.storefront.free_shipping_threshold ?? null },
+            DEFAULT_ASSUMPTIONS,
+            c.price_median,
+          )
         : null,
   };
 }
@@ -85,6 +93,7 @@ export default function BatchRunner() {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "default", dir: -1 });
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [openRoas, setOpenRoas] = useState<string | null>(null);
   const rowsRef = useRef<Row[]>([]);
   const canAi = settings.apiKey.trim().length > 0 || !!health.serverKey;
   const parsed = useMemo(() => parseLines(text), [text]);
@@ -176,7 +185,7 @@ export default function BatchRunner() {
       lines.push(
         [
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
-          c.attribution.join("; "), c.vendors, c.roas ? (c.roas.breakEvenRoas === null ? "loss before ads" : c.roas.breakEvenRoas.toFixed(2)) : "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
+          c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
           r.slug ? `${location.origin}/brief/${r.slug}` : "",
         ].map(esc).join(","),
       );
@@ -212,7 +221,7 @@ export default function BatchRunner() {
         case "fit":
           return c.fit ?? -1;
         case "roas":
-          return c.roas ? (c.roas.breakEvenRoas ?? 99) : -1;
+          return c.roasEx ? (c.roasEx.result.breakEvenRoas ?? 99) : -1;
         default:
           return 0;
       }
@@ -330,7 +339,7 @@ export default function BatchRunner() {
               <tbody className="divide-y divide-line">
                 {sorted.map((r) => {
                   const c = cells(r);
-                  return (
+                  return [
                     <tr key={r.key} className="align-top">
                       <td className="px-3 py-2.5">
                         <div className="font-medium">
@@ -374,12 +383,38 @@ export default function BatchRunner() {
                       </td>
                       <td className="px-3 py-2.5 text-xs text-muted">{r.raw ? c.attribution.join(", ") || "—" : null}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{c.vendors ?? "—"}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums" title={ROAS_TOOLTIP}>
-                        {c.roas ? (c.roas.breakEvenRoas === null ? <span className="text-bad">loss</span> : `${c.roas.breakEvenRoas.toFixed(2)}×`) : "—"}
+                      <td className="px-3 py-2.5 text-right tabular-nums" title={c.roasEx ? roasTooltip(c.roasEx) : ROAS_TOOLTIP}>
+                        {c.roasEx ? (
+                          <button
+                            type="button"
+                            onClick={() => setOpenRoas((k) => (k === r.key ? null : r.key))}
+                            className="tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent"
+                          >
+                            {c.roasEx.result.breakEvenRoas === null ? <span className="text-bad">loss</span> : `${c.roasEx.result.breakEvenRoas.toFixed(2)}×`}
+                          </button>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       {withAi ? <td className="px-3 py-2.5 text-right tabular-nums">{c.fit ?? "—"}</td> : null}
-                    </tr>
-                  );
+                    </tr>,
+                    openRoas === r.key && c.roasEx ? (
+                      <tr key={`${r.key}-roas`} className="bg-sunken/50">
+                        <td colSpan={withAi ? 11 : 10} className="px-3 py-3">
+                          <div className="mb-1 text-xs font-semibold text-subtle">
+                            Break-even ROAS for {r.brand || r.domain}, default assumptions
+                          </div>
+                          <ul className="space-y-0.5 font-mono text-xs text-muted">
+                            {explanationLines(c.roasEx).map((l, i) => (
+                              <li key={i} className="whitespace-pre-wrap">
+                                {l}
+                              </li>
+                            ))}
+                          </ul>
+                        </td>
+                      </tr>
+                    ) : null,
+                  ];
                 })}
               </tbody>
             </table>
