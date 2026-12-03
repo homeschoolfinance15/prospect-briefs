@@ -1,6 +1,6 @@
 import "server-only";
 
-import { backendBase, backendDownMessage, backendHeaders } from "./backend";
+import { backendBase, backendDownMessage } from "./backend";
 import type { BriefRecord, BriefSummary } from "./types";
 
 /** Saved briefs, read from the Python backend (which stores them in MySQL or local JSON files). */
@@ -19,7 +19,7 @@ export interface GetResult {
 
 async function get(path: string): Promise<Response | null> {
   try {
-    return await fetch(`${backendBase()}${path}`, { cache: "no-store", headers: backendHeaders(), signal: AbortSignal.timeout(15_000) });
+    return await fetch(`${backendBase()}${path}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   } catch {
     return null;
   }

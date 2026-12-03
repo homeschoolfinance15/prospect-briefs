@@ -1,7 +1,6 @@
-# Prospect Briefs backend: FastAPI + Playwright (headless Chromium). Collection, AI brief, storage.
+# Laurence D2C Founder Briefing Agent: FastAPI + Playwright backend
 #   docker build -t prospect-briefs-api backend/
 #   docker run --rm -p 8000:8000 prospect-briefs-api          (add --env-file backend/.env if you have one)
-# On Cloud Run: 2 GiB memory, 1 instance, 15 min request timeout (see deploy/gcp/deploy.sh).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,8 +17,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY . .
-# Cloud Run (and most PaaS) inject $PORT; default to 8000 locally. Low-memory browser defaults; NODE_OPTIONS
-# caps the heap of Playwright's Node driver process.
+# Render (and most PaaS) inject $PORT; default to 8000 locally. Low-memory defaults for 512 MB instances;
+# NODE_OPTIONS caps the heap of Playwright's Node driver process.
 ENV PORT=8000 \
     MAX_CONCURRENT_GENERATIONS=1 \
     BLOCK_HEAVY_RESOURCES=true \
