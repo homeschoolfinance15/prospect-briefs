@@ -6,7 +6,7 @@ import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "
 import { getBrief } from "@/lib/briefs";
 import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
 import { briefToMarkdown } from "@/lib/markdown";
-import { hasBrief, vendorsOf, type BriefRecord, type FounderBrief, type RawSignals, type VendorHit } from "@/lib/types";
+import { hasBrief, vendorsOf, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -157,7 +157,7 @@ function KeyNumbers({ raw }: { raw: RawSignals }) {
   const vendors = vendorsOf(s);
   const ratio = d.shipping_threshold_to_median_price_ratio;
   const products = c.sku_count ?? c.sku_count_estimate;
-  const attribution = d.attribution_stack.map((t) => (t.startsWith("First-party") ? "server-side" : t));
+  const attribution = d.attribution_stack.map((t) => (t.startsWith("First-party") ? "1st-party endpoint" : t));
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
       <Stat
@@ -186,13 +186,11 @@ function KeyNumbers({ raw }: { raw: RawSignals }) {
               : money(s.free_shipping_threshold)
         }
         hint={ratio !== null ? `${ratio.toFixed(2)}× the median price` : undefined}
-        tone={ratio !== null && ratio <= 1 ? "warn" : undefined}
       />
       <Stat
         label="Variants on sale"
         value={pct(c.pct_variants_on_sale)}
         hint={c.median_discount_pct ? `median markdown ${c.median_discount_pct}%` : undefined}
-        tone={(c.pct_variants_on_sale ?? 0) >= 30 ? "warn" : undefined}
       />
       <Stat
         label="New products, last 90 days"
@@ -202,7 +200,7 @@ function KeyNumbers({ raw }: { raw: RawSignals }) {
       <Stat
         label="Marketing vendors"
         value={num(vendors.length)}
-        hint={attribution.length ? attribution.join(" + ") : "no attribution tool seen"}
+        hint={attribution.length ? attribution.join(" + ") : "attribution tools: not observed"}
       />
     </div>
   );
@@ -234,9 +232,9 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
   const d = raw.derived;
   const ratio = d.shipping_threshold_to_median_price_ratio;
   return (
-    <Section n={1} title="Profit signals" lede="Where margin leaks before ad spend is even counted.">
+    <Section n={1} title="Profit signals" lede="From the public catalog and the homepage + product page.">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Fact title="Shipping math" tone={ratio !== null && ratio <= 1 ? "warn" : undefined}>
+        <Fact title="Shipping math">
           {d.shipping_ratio_interpretation ??
             (s.free_shipping_threshold === null
               ? "No free-shipping threshold found on the homepage or product page."
@@ -247,7 +245,7 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
             </span>
           ) : null}
         </Fact>
-        <Fact title="Discounting" tone={(c.pct_variants_on_sale ?? 0) >= 30 ? "warn" : undefined}>
+        <Fact title="Discounting">
           {c.pct_variants_on_sale === null
             ? "Discount depth needs the full catalog (products.json), which wasn't available."
             : `${pct(c.pct_variants_on_sale)} of priced variants show a compare-at price${
@@ -288,42 +286,53 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
 // --------------------------------------------------------------------------- //
 // 02 Tracking & measurement
 // --------------------------------------------------------------------------- //
-function pixelSummary(raw: RawSignals): { title: string; body: string; tone: Tone } {
+function short(id: string): string {
+  return id.length > 16 ? `${id.slice(0, 14)}…` : id;
+}
+
+/** Factual statement about the event IDs (eid) carried by a set of pixel events. */
+function eventIdFact(pings: PixelPing[]): string {
+  const ids = pings.map((p) => p.event_id);
+  const present = ids.filter((x): x is string => !!x);
+  if (!pings.length) return "";
+  if (!present.length) return `None of the ${ids.length} events carried an event ID.`;
+  const distinct = new Set(present).size;
+  const listed = present.map(short).join(", ");
+  if (present.length < ids.length) return `${present.length} of ${ids.length} events carried an event ID (${listed}).`;
+  if (distinct === 1) return `All ${ids.length} events carried the same event ID (${short(present[0])}).`;
+  if (distinct === present.length) return `Each event carried a different event ID (${listed}).`;
+  return `The ${ids.length} events carried ${distinct} distinct event IDs (${listed}).`;
+}
+
+function pixelSummary(raw: RawSignals): { title: string; body: string; tone?: Tone } {
   const px = raw.storefront.meta_pixel_audit;
-  const ids = px.pixel_ids_found.length;
-  if (px.duplicate_warning) {
-    return ids > 1
-      ? {
-          title: `${ids} pixels firing`,
-          body: `Pixel IDs ${px.pixel_ids_found.join(", ")} all fire on the site, so conversion events can be split or double counted.`,
-          tone: "bad",
-        }
-      : {
-          title: `PageView fires ${px.pageview_fires_on_load}× per visit`,
-          body: `Pixel ${px.pixel_ids_found[0] ?? ""} sends PageView ${px.pageview_fires_on_load} times on one homepage load. Likely installed twice, which inflates the signal Meta optimizes on.`,
-          tone: "bad",
-        };
-  }
-  if (ids) {
-    const events = Object.keys(px.events_seen).join(", ");
+  const ids = px.pixel_ids_found;
+  const pings = px.pings ?? [];
+  const homePv = pings.filter((p) => p.event === "PageView" && p.page === "home");
+  const events = Object.entries(px.events_seen)
+    .map(([k, v]) => `${k} ×${v}`)
+    .join(", ");
+  if (ids.length > 1) {
     return {
-      title: "installed, looks clean",
-      body: `Pixel ${px.pixel_ids_found[0]}${events ? ` sends ${events}` : ""}, one PageView per visit.`,
-      tone: "good",
-    };
-  }
-  if (px.fbevents_script_loaded) {
-    return {
-      title: "loaded, no events seen",
-      body: "The script loads but sent nothing during the visit. It likely waits for cookie consent or fires server-side.",
+      title: `${ids.length} pixel IDs sent events`,
+      body: `Pixel IDs: ${ids.join(", ")}. Events sent: ${events || "none"}.`,
       tone: "warn",
     };
   }
-  return {
-    title: "not observed",
-    body: "No Meta pixel in the browser: either no Meta ads, or server-side only (Conversions API).",
-    tone: "neutral",
-  };
+  if (px.pageview_fires_on_load > 1) {
+    return {
+      title: `PageView sent ${px.pageview_fires_on_load}× on one homepage load`,
+      body: `Pixel ${ids[0] ?? homePv[0]?.pixel_id ?? "?"}. ${eventIdFact(homePv)}`.trim(),
+      tone: "warn",
+    };
+  }
+  if (ids.length === 1) {
+    return { title: `pixel ${ids[0]}`, body: `Events sent: ${events || "none"}.` };
+  }
+  if (px.fbevents_script_loaded) {
+    return { title: "script loaded, no events", body: "fbevents.js loaded; no facebook.com/tr requests during the visit." };
+  }
+  return { title: "not observed", body: "No Meta Pixel requests in the homepage + product page visit." };
 }
 
 function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
@@ -331,30 +340,30 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
   const fp = s.first_party_tracking;
   const px = pixelSummary(raw);
   const attribution = raw.derived.attribution_stack.filter((t) => !t.startsWith("First-party"));
+  const endpoint = fp.evidence[0]?.replace(/\s*\([^)]*\)\s*$/, "");
   return (
-    <Section n={2} title="Tracking & measurement" lede="The data an ad-buying system would optimize on, as the storefront exposes it.">
+    <Section n={2} title="Tracking & measurement" lede="Requests observed during a homepage + product page visit.">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Fact title={`Meta pixel: ${px.title}`} tone={px.tone}>
           {px.body}
         </Fact>
-        <Fact
-          title={fp.detected ? "Server-side tracking: yes" : "Server-side tracking: not seen"}
-          tone={fp.detected ? "good" : undefined}
-        >
+        <Fact title={fp.detected ? "First-party tracking endpoint: found" : "First-party tracking endpoint: not observed"}>
           {fp.detected
-            ? `Events route through the brand's own domain (${fp.subdomains.join(", ") || "same-origin"}), so some tools are invisible to a browser.`
-            : "No first-party tracking endpoint observed. Measurement appears to rely on browser pixels."}
+            ? `Tracking requests sent to ${fp.subdomains.join(", ") || "the store's own domain"}.`
+            : "No tracking requests to the store's own domains in the homepage + product page visit."}
+          {fp.detected && endpoint ? (
+            <span className="mt-1 block truncate font-mono text-xs text-subtle" title={endpoint}>
+              {endpoint}
+            </span>
+          ) : null}
         </Fact>
-        <Fact
-          title={attribution.length ? `Attribution: ${attribution.join(", ")}` : "Attribution tool: none seen"}
-          tone={attribution.length ? "good" : undefined}
-        >
+        <Fact title={attribution.length ? `Attribution tools: ${attribution.join(", ")}` : "Attribution tools: not observed"}>
           {attribution.length
-            ? "A multi-touch attribution tool is installed, so they already distrust platform-reported ROAS."
-            : "No Triple Whale, Northbeam, Rockerbox or Elevar observed. Decisions likely rely on in-platform ROAS."}
+            ? `Requests to ${attribution.join(", ")} observed.`
+            : "No Triple Whale, Northbeam, Rockerbox or Elevar requests in the homepage + product page visit."}
           {s.google_tag_ids.length ? (
             <span className="mt-1 block truncate text-xs text-subtle" title={s.google_tag_ids.join(", ")}>
-              Google tags: {s.google_tag_ids.join(", ")}
+              Google tag IDs: {s.google_tag_ids.join(", ")}
             </span>
           ) : null}
         </Fact>
@@ -396,7 +405,7 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
     return (
       <Notice>
         {s.status !== "unavailable" && s.requests_captured >= 25
-          ? `No third-party vendors. Across ${num(s.requests_captured)} requests the store only loaded ${s.platform} built-ins: no ad pixels, email/SMS, reviews or attribution tools. Typical of a very small or early-stage store.`
+          ? `No third-party vendors contacted in ${num(s.requests_captured)} requests; only ${s.platform} scripts loaded.`
           : "No vendors captured (see caveats)."}
       </Notice>
     );

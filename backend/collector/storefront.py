@@ -26,7 +26,7 @@ from collections import Counter
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
-from schemas import StorefrontSignals, VendorHit
+from schemas import PixelPing, StorefrontSignals, VendorHit
 
 from .common import (
     MAX_REQUESTS_PER_PAGE,
@@ -234,7 +234,7 @@ async def _browse(
         except Exception as exc:
             sig.data_gaps.append(f"storefront: homepage navigation error ({short_error(exc)})")
         if not await wait_out_challenge(page):
-            sig.data_gaps.append("storefront: bot challenge did not clear; network capture likely incomplete")
+            sig.data_gaps.append("storefront: bot-challenge page still shown after 12 s")
         await page.wait_for_timeout(2000)
         await scroll_to_fraction(page, 0.6)
         await page.wait_for_timeout(2500)
@@ -258,7 +258,7 @@ async def _browse(
         # 2) Product page: catches PDP-only tools (subscriptions, price tests, reviews).
         if not sample_product_url:
             sig.data_gaps.append(
-                "storefront: no sample product URL; PDP-only tools (ReCharge, Skio, Intelligems) may be missed"
+                "storefront: no sample product URL; product page not visited"
             )
             return
         state["phase"] = "pdp"
@@ -334,8 +334,7 @@ def _analyze(
     unavailable = looks_unavailable(f"{sig.page_title or ''}\n{home_text[:1500]}")
     if unavailable:
         sig.data_gaps.append(
-            f"storefront: page renders '{sig.page_title}' (HTTP {sig.http_status}); store appears closed or "
-            "paused, so tooling reflects the platform's error page, not a live storefront"
+            f"storefront: page title is '{sig.page_title}' (HTTP {sig.http_status})"
         )
     if not home_text:
         sig.data_gaps.append("storefront: homepage text could not be extracted")
@@ -410,6 +409,16 @@ def _apply_funnel(sig: StorefrontSignals, captured: list[CapturedRequest], first
             pid = (params.get("id") or [None])[0]
             ev = (params.get("ev") or [None])[0]
             pixel.total_pixel_pings += 1
+            if len(pixel.pings) < 40:
+                pixel.pings.append(
+                    PixelPing(
+                        page=c.phase,
+                        pixel_id=pid,
+                        event=ev,
+                        event_id=(params.get("eid") or [None])[0],
+                        agent=(params.get("a") or [None])[0],
+                    )
+                )
             if pid and pid.isdigit():
                 pixel_ids.setdefault(pid, None)
             if ev:
@@ -473,27 +482,35 @@ def _apply_funnel(sig: StorefrontSignals, captured: list[CapturedRequest], first
     pixel.events_seen = dict(events.most_common())
     pixel.pageview_by_pixel = dict(pageview_by_pixel)
     pixel.duplicate_warning = len(pixel.pixel_ids_found) > 1 or pixel.pageview_fires_on_load > 1
+    home_pv = [p for p in pixel.pings if p.event == "PageView" and p.page == "home"]
     if len(pixel.pixel_ids_found) > 1:
-        pixel.notes.append(
-            f"{len(pixel.pixel_ids_found)} distinct pixel IDs fire on this storefront. Sometimes intentional "
-            "(multiple ad accounts or an agency), but it often splits or double-counts conversion events."
-        )
+        pixel.notes.append(f"{len(pixel.pixel_ids_found)} pixel IDs sent events: {', '.join(pixel.pixel_ids_found)}.")
     if pixel.pageview_fires_on_load > 1:
-        pixel.notes.append(
-            f"PageView fired {pixel.pageview_fires_on_load}x during one homepage load "
-            f"({dict(pageview_by_pixel)}). Likely double installation (theme code + app/sandbox pixel)."
-        )
+        ids = ", ".join(sorted({p.pixel_id or "?" for p in home_pv}))
+        pixel.notes.append(f"PageView fired {pixel.pageview_fires_on_load} times on one homepage load (pixel {ids}).")
+        pixel.notes.append(describe_event_ids(home_pv))
     if pixel.fbevents_script_loaded and pixel.total_pixel_pings == 0:
-        pixel.notes.append(
-            "fbevents.js loaded but no facebook.com/tr pings were captured. Pixel may be consent-gated, deferred, "
-            "or suppressed in headless Chromium."
-        )
+        pixel.notes.append("fbevents.js loaded; no facebook.com/tr requests observed during the visit.")
     if not pixel.fbevents_script_loaded and pixel.total_pixel_pings == 0:
-        pixel.notes.append(
-            "No client-side Meta Pixel activity observed. Meta may be absent, CAPI-only (server-side), "
-            "or loaded after interactions this crawl did not perform."
-        )
+        pixel.notes.append("No Meta Pixel requests (fbevents.js or facebook.com/tr) observed during the visit.")
     return {"gtm_container": gtm_container}
+
+
+def describe_event_ids(pings: list[PixelPing]) -> str:
+    """Factual statement about the event IDs (`eid`) carried by a set of pixel events."""
+    ids = [p.event_id for p in pings]
+    present = [i for i in ids if i]
+    if not present:
+        return f"None of the {len(ids)} events carried an event ID (eid)."
+    distinct = len(set(present))
+    listed = ", ".join(present)
+    if len(present) < len(ids):
+        return f"{len(present)} of {len(ids)} events carried an event ID ({listed}); {len(ids) - len(present)} had none."
+    if distinct == 1:
+        return f"All {len(ids)} events carried the same event ID ({present[0]})."
+    if distinct == len(present):
+        return f"Each of the {len(ids)} events carried a different event ID ({listed})."
+    return f"The {len(ids)} events carried {distinct} distinct event IDs ({listed})."
 
 
 def _vendor_key(host: str, path: str, root: str, first_party: bool) -> tuple[str, str] | None:
@@ -608,29 +625,25 @@ def _detect_platform(
 
 
 def _observability_notes(sig: StorefrontSignals, flags: dict) -> None:
+    """Facts about what was and wasn't observed. No causes or interpretations."""
     if not sig.vendors and sig.requests_captured >= 25:
         sig.observability_notes.append(
-            f"Only {sig.platform} platform scripts loaded (theme, checkout, platform analytics); no third-party "
-            "marketing, analytics or ad vendors were contacted during the crawl."
+            f"No third-party vendors contacted in {sig.requests_captured} requests; only {sig.platform} scripts loaded."
         )
     if flags.get("gtm_container") and not attribution_hints(sig.vendors):
         sig.observability_notes.append(
-            "GTM detected; attribution or server-side tags may load conditionally or server-side."
+            "Google Tag Manager container (gtm.js) loaded; no Triple Whale, Northbeam, Rockerbox or Elevar requests observed."
         )
     if sig.first_party_tracking.detected:
         sig.observability_notes.append(
-            "First-party tracking endpoint(s) observed: "
+            "Tracking requests sent to first-party endpoint(s): "
             + ", ".join((sig.first_party_tracking.subdomains or sig.first_party_tracking.evidence)[:3])
-            + ". Server-side tagging means some tools are invisible to a browser crawl."
+            + "."
         )
     if sig.requests_captured and sig.requests_captured < 25:
-        sig.observability_notes.append(
-            f"Only {sig.requests_captured} network requests captured; the page may not have fully loaded, so "
-            "absence of a tool is weak evidence."
-        )
+        sig.observability_notes.append(f"{sig.requests_captured} network requests captured.")
     sig.observability_notes.append(
-        "A storefront crawl cannot see post-purchase, checkout-extensibility, server-side (CAPI) or "
-        "consent-gated tags; missing tools are 'not observed', not 'not used'."
+        "Observed: homepage and one product page, no clicks, no checkout, no cookie-consent interaction."
     )
 
 

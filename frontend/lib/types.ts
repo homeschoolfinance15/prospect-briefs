@@ -36,6 +36,14 @@ export interface CatalogSignals {
   duration_s: number | null;
 }
 
+export interface PixelPing {
+  page: string;
+  pixel_id: string | null;
+  event: string | null;
+  event_id: string | null;
+  agent: string | null;
+}
+
 export interface MetaPixelAudit {
   pixel_ids_found: string[];
   pixel_ids_configured: string[];
@@ -44,6 +52,7 @@ export interface MetaPixelAudit {
   events_seen: Record<string, number>;
   total_pixel_pings: number;
   fbevents_script_loaded: boolean;
+  pings?: PixelPing[];
   duplicate_warning: boolean;
   notes: string[];
 }

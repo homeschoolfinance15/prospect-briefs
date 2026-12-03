@@ -1,6 +1,13 @@
 import { catalogSource, fitLabel, longDate, money, num, pct } from "./format";
 import { hasBrief, vendorsOf, type BriefRecord } from "./types";
 
+function eidNote(px: BriefRecord["raw_signals"]["storefront"]["meta_pixel_audit"]): string {
+  const pv = (px.pings ?? []).filter((p) => p.event === "PageView" && p.page === "home");
+  if (pv.length < 2) return "";
+  const ids = pv.map((p) => p.event_id ?? "none");
+  return ` (event IDs: ${ids.join(", ")}; ${new Set(ids).size} distinct)`;
+}
+
 function list(items: string[] | undefined): string {
   return (items ?? []).length ? (items ?? []).map((i) => `- ${i}`).join("\n") : "- _None_";
 }
@@ -33,9 +40,9 @@ export function briefToMarkdown(record: BriefRecord): string {
       `Free shipping at: ${s.free_shipping_threshold === null ? "not found" : money(s.free_shipping_threshold)}${d.shipping_threshold_to_median_price_ratio !== null ? ` (${d.shipping_threshold_to_median_price_ratio}× median price)` : ""}`,
       `Variants on sale: ${pct(c.pct_variants_on_sale)} (median markdown ${pct(c.median_discount_pct)})`,
       `New products last 90 days: ${num(c.new_skus_last_90d)} vs ${num(c.new_skus_prev_90d)} before`,
-      `Meta pixel: ${px.pixel_ids_found.join(", ") || "not observed"}; PageView per visit ${px.pageview_fires_on_load}${px.duplicate_warning ? " (DUPLICATE)" : ""}`,
-      `Server-side tracking: ${s.first_party_tracking.detected ? s.first_party_tracking.subdomains.join(", ") || "yes" : "not observed"}`,
-      `Attribution tools: ${d.attribution_stack.join(", ") || "none observed"}`,
+      `Meta pixel IDs: ${px.pixel_ids_found.join(", ") || "not observed"}; PageView events on homepage load: ${px.pageview_fires_on_load}${eidNote(px)}`,
+      `First-party tracking endpoint: ${s.first_party_tracking.detected ? s.first_party_tracking.subdomains.join(", ") || "found" : "not observed"}`,
+      `Attribution tools: ${d.attribution_stack.filter((t) => !t.startsWith("First-party")).join(", ") || "not observed"}`,
     ]),
   );
 

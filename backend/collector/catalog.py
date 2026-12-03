@@ -276,7 +276,7 @@ def _apply_shopify_products(
         if meta.get("myshopify_domain"):
             sig.notes.append(f"Shopify store handle: {meta['myshopify_domain']} (from /meta.json).")
     if not sig.currency:
-        sig.data_gaps.append("catalog: store currency not exposed; prices assumed to be in store default currency")
+        sig.data_gaps.append("catalog: store currency not exposed by the catalog")
 
 
 def _has_priced_available_variant(p: dict) -> bool:
@@ -683,7 +683,7 @@ async def _tier3_browser(
             store_unavailable = looks_unavailable(f"{title}\n{home_text[:2000]}")
             if store_unavailable:
                 sig.data_gaps.append(
-                    f"catalog: storefront renders '{title}' (HTTP {status}); store appears closed, paused or migrated"
+                    f"catalog: storefront page title is '{title}' (HTTP {status})"
                 )
             if urlparse(page.url).path.startswith("/password"):
                 sig.data_gaps.append("catalog: storefront redirects to /password (store is password-protected)")

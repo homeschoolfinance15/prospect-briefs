@@ -8,13 +8,14 @@ Enter a brand and its website. In about 30 seconds you get:
 - **Profit signals** from the public catalog: product count, price points, discount depth, free-shipping
   threshold vs. median price, subscriptions and bundles, and launch pace.
 - **Tracking & measurement**: every marketing and measurement vendor the storefront contacts (found by
-  visiting it in a headless browser), Meta pixel health (duplicate PageViews, multiple pixels),
-  server-side tracking, and attribution tools.
+  visiting it in a headless browser), each Meta pixel event with its pixel and event IDs, first-party
+  tracking endpoints, and attribution tools.
 - **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and
   categorized, and call prep with discovery questions, likely objections and back-of-envelope math.
 
-Every AI claim is tagged as an **observed fact**, **derived math** or a **hypothesis**. Anything that
-couldn't be collected is listed as a data gap instead of guessed.
+The collected sections state only what was observed (counts, IDs, URLs), never causes. Every AI claim is
+tagged as an **observed fact**, **derived math** or a **hypothesis**. Anything that couldn't be collected
+is listed as a data gap instead of guessed.
 
 ![A brief](docs/brief.png)
 
@@ -25,7 +26,7 @@ frontend/   Next.js 16 + Tailwind 4: the site; proxies /api/collector/* to the c
 backend/    FastAPI collector (Python 3.12, Playwright, Docker)
   collector/catalog.py     products.json → sitemap + JSON-LD → headless browser (falls back tier by tier)
   collector/storefront.py  visits homepage + one product page; records every request; vendor list,
-                           Meta pixel audit, server-side tracking, free-shipping threshold
+                           Meta pixel events, first-party tracking endpoints, free-shipping threshold
   collector/pipeline.py    runs both with timeouts; a failing source becomes a data gap, never a crash
   analyzer.py              AI brief via any OpenAI-compatible API (Gemini by default)
   db.py                    MySQL (TiDB / Aiven) or a local JSON store

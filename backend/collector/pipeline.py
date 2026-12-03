@@ -114,29 +114,17 @@ def compute_derived(catalog: CatalogSignals, storefront: StorefrontSignals) -> D
     if threshold is not None and median:
         if threshold == 0:
             d.shipping_threshold_to_median_price_ratio = 0.0
-            d.shipping_ratio_interpretation = (
-                "Free shipping on all orders: every order, including single low-ticket items, absorbs fulfilment cost."
-            )
+            d.shipping_ratio_interpretation = "Free shipping on every order (no minimum)."
         else:
             ratio = round(threshold / median, 2)
+            items = max(1, math.ceil(ratio))
             d.shipping_threshold_to_median_price_ratio = ratio
-            if ratio <= 1:
-                d.shipping_ratio_interpretation = (
-                    f"${threshold:,.2f} threshold <= ${median:,.2f} median price ({ratio}x): a single median item "
-                    "ships free, so most orders carry the shipping subsidy."
-                )
-            elif ratio <= 2:
-                d.shipping_ratio_interpretation = (
-                    f"${threshold:,.2f} threshold = {ratio}x the ${median:,.2f} median price: about "
-                    f"{math.ceil(ratio)} median-priced items needed; a mild 2-item basket lever."
-                )
-            else:
-                d.shipping_ratio_interpretation = (
-                    f"${threshold:,.2f} threshold = {ratio}x the ${median:,.2f} median price: an aggressive AOV "
-                    "lever; most single-item orders pay shipping or need bundles to qualify."
-                )
+            d.shipping_ratio_interpretation = (
+                f"${threshold:,.2f} threshold ÷ ${median:,.2f} median price = {ratio}×: "
+                f"{items} median-priced item{'s' if items > 1 else ''} to reach free shipping."
+            )
         if catalog.price_basis and "low confidence" in catalog.price_basis:
-            d.notes.append("Median price comes from page-text regex (low confidence); treat the ratio as rough.")
+            d.notes.append("Median price is computed from dollar amounts in page text.")
     elif threshold is None:
         d.notes.append("Free-shipping threshold not observed; shipping ratio not computed.")
     else:
@@ -150,7 +138,7 @@ def compute_derived(catalog: CatalogSignals, storefront: StorefrontSignals) -> D
 
     d.attribution_stack = attribution_hints(storefront.vendors)
     if storefront.first_party_tracking.detected:
-        d.attribution_stack.append("First-party / server-side tracking endpoint")
+        d.attribution_stack.append("First-party tracking endpoint")
     return d
 
 

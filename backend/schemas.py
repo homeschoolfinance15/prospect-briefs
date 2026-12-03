@@ -95,6 +95,16 @@ class CatalogSignals(BaseModel):
 # --------------------------------------------------------------------------- #
 # Storefront
 # --------------------------------------------------------------------------- #
+class PixelPing(BaseModel):
+    """One facebook.com/tr request, as sent (query string or POST body)."""
+
+    page: str  # home | pdp
+    pixel_id: str | None = None
+    event: str | None = None
+    event_id: str | None = None  # `eid` parameter
+    agent: str | None = None  # `a` parameter
+
+
 class MetaPixelAudit(BaseModel):
     pixel_ids_found: list[str] = Field(default_factory=list, description="Unique ids seen on facebook.com/tr pings.")
     pixel_ids_configured: list[str] = Field(
@@ -105,7 +115,10 @@ class MetaPixelAudit(BaseModel):
     events_seen: dict[str, int] = Field(default_factory=dict, description="All `ev` values across visited pages.")
     total_pixel_pings: int = 0
     fbevents_script_loaded: bool = False
-    duplicate_warning: bool = False
+    pings: list[PixelPing] = Field(default_factory=list, description="Each facebook.com/tr request (first 40).")
+    duplicate_warning: bool = Field(
+        default=False, description="True when more than one pixel ID sent events or PageView fired more than once on load."
+    )
     notes: list[str] = Field(default_factory=list)
 
 

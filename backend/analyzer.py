@@ -189,8 +189,10 @@ In executive_summary and laurence_fit_rationale, label each sentence the same wa
 empower, holistic, supercharge, revolutionize, best-in-class, world-class. Short declarative sentences.
 4. data_gaps and observability notes are real uncertainty. A tool missing from a storefront crawl is \
 "not observed", not "not used" (server-side, checkout and consent-gated tags are invisible).
-5. Ad-platform pixels and ad-network vendors in storefront.vendors show which channels the brand \
-measures or buys; they do not reveal spend. Say so when sizing.
+5. storefront.vendors lists requests observed on the storefront. For ad platforms write "tracking tags \
+found for X"; never state that the brand advertises, buys media or spends on X except inside a \
+[Hypothesis] item. The same goes for causes: an observation (e.g. two PageView events with different \
+event IDs) is an [Observed Fact]; any explanation of why is a [Hypothesis].
 
 Field guidance:
 - laurence_fit_score (integer 1-10): 9-10 = clear ICP: real catalog scale, visible margin pressure and \
@@ -212,8 +214,9 @@ Measurement, Ad Pixel / Conversions API, Ad Network / Programmatic, Analytics / 
 Management / Server-side, Customer Data Platform, Email / SMS, Subscriptions, Reviews / UGC, Upsell / \
 Cross-sell, A/B Testing / Pricing, Personalization / Search, Customer Support / Chat, Consent / Privacy, \
 Affiliate / Influencer, Loyalty / Referral, Returns / Post-purchase, Payments / BNPL, Video / Media, \
-Monitoring / Performance, Infrastructure / CDN, Unknown. significance: <= 18 words on why it matters for \
-profit-based bidding (or "Unidentified" when vendor is Unknown).
+Monitoring / Performance, Infrastructure / CDN, Unknown. significance: <= 15 words describing what the \
+vendor's product does (e.g. "Email and SMS marketing platform"), with no claims about the brand; \
+"Unidentified" when vendor is Unknown.
 - back_of_envelope_pitch_math: assumptions are labeled; any revenue or spend figure not in the \
 signals must be an explicit [Hypothesis] range (for example the $10M-$100M ICP band) with a formula. \
 estimated_opportunity_note states the formula and the resulting range.
@@ -291,6 +294,7 @@ def compact_signals(raw: RawSignals) -> dict[str, Any]:
                 "pixel_ids_found": px.pixel_ids_found,
                 "pixel_ids_configured": px.pixel_ids_configured,
                 "pageview_fires_on_load": px.pageview_fires_on_load,
+                "pings": [p.model_dump() for p in px.pings[:12]],
                 "events_seen": px.events_seen,
                 "duplicate_warning": px.duplicate_warning,
                 "notes": px.notes,

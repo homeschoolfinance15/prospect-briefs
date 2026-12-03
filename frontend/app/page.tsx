@@ -14,7 +14,7 @@ const STEPS = [
   },
   {
     title: "Tracking audit",
-    body: "A headless browser visits the store and lists every vendor it contacts, plus Meta pixel health and server-side tracking.",
+    body: "A headless browser visits the homepage and a product page and records every vendor contacted, every Meta pixel event and first-party tracking endpoints.",
   },
   {
     title: "AI brief (optional)",
@@ -31,8 +31,8 @@ export default async function Home() {
         <div className="max-w-2xl space-y-3">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Know the brand before the first call.</h1>
           <p className="text-lg leading-relaxed text-muted">
-            Enter an e-commerce brand. In about 30 seconds you get its catalog economics, where it leaks margin, and the
-            full marketing and measurement stack its storefront runs, with an optional AI verdict on fit for Laurence.
+            Enter an e-commerce brand. In about 30 seconds you get its catalog and pricing numbers and every marketing
+            and measurement vendor its storefront contacts, with an optional AI verdict on fit for Laurence.
           </p>
         </div>
         <GenerateForm />
@@ -87,7 +87,7 @@ function BriefCard({ b }: { b: BriefSummary }) {
     products !== null && products !== undefined ? `${b.sku_count === null ? "~" : ""}${num(products)} products` : null,
     b.vendor_count !== null && b.vendor_count !== undefined ? `${b.vendor_count} vendors` : null,
   ].filter(Boolean);
-  const attribution = b.attribution_stack.map((t) => (t.startsWith("First-party") ? "server-side tracking" : t));
+  const attribution = b.attribution_stack.map((t) => (t.startsWith("First-party") ? "first-party tracking endpoint" : t));
   return (
     <Link href={`/brief/${b.slug}`} className="group block">
       <Card className="h-full p-5 transition group-hover:border-line-strong group-hover:shadow-sm">
@@ -100,7 +100,7 @@ function BriefCard({ b }: { b: BriefSummary }) {
         </div>
         <p className="mt-4 text-sm text-muted">{facts.join(" · ") || "—"}</p>
         <p className="mt-1 text-sm text-muted">
-          {attribution.length ? `Attribution: ${attribution.join(", ")}` : "No attribution tool seen"}
+          {attribution.length ? `Tracking: ${attribution.join(", ")}` : "Attribution tools: not observed"}
         </p>
         <div className="mt-4 flex items-center justify-between text-xs text-subtle">
           <span>{b.maturity_stage?.replace(/^Stage \d: /, "") ?? ""}</span>
