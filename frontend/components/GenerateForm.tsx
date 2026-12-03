@@ -8,17 +8,18 @@ import { Button, Card } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 
 type StepStatus = "pending" | "running" | "done" | "failed" | "skipped";
-type StepId = "site" | "catalog" | "scan" | "analysis" | "save";
+type StepId = "catalog" | "storefront" | "ads" | "analysis" | "save";
 
 const STEPS: { id: StepId; label: string }[] = [
-  { id: "site", label: "Fetching the site" },
+
   { id: "catalog", label: "Reading the catalog" },
-  { id: "scan", label: "Scanning tags & vendors" },
+  { id: "storefront", label: "Visiting the store" },
+  { id: "ads", label: "Checking ad libraries" },
   { id: "analysis", label: "Writing the AI verdict" },
   { id: "save", label: "Saving" },
 ];
 
-export type Health = { state: "checking" | "ready" | "error"; storage?: string; ephemeral?: boolean; serverKey?: boolean };
+export type Health = { state: "checking" | "ready" | "error"; storage?: string; serverKey?: boolean; detail?: string };
 type Phase = "idle" | "running" | "done" | "error";
 
 function emptySteps(): Record<StepId, { status: StepStatus; message: string }> {
@@ -44,7 +45,9 @@ export function useHealth(): Health {
     fetch("/api/health", { signal: AbortSignal.timeout(8000) })
       .then((r) => r.json())
       .then((h) => {
-        if (!cancelled) setHealth({ state: "ready", storage: h.storage, ephemeral: !!h.ephemeral, serverKey: !!h.server_llm_configured });
+        if (cancelled) return;
+        if (h.status === "ok") setHealth({ state: "ready", storage: h.storage, serverKey: !!h.server_llm_configured });
+        else setHealth({ state: "error", detail: typeof h.detail === "string" ? h.detail : undefined });
       })
       .catch(() => !cancelled && setHealth({ state: "error" }));
     return () => {
@@ -86,6 +89,7 @@ export default function GenerateForm() {
   function handleEvent(evt: Record<string, unknown>) {
     if (evt.type === "step") {
       const id = evt.step as StepId;
+      if (!STEPS.some((s) => s.id === id)) return;
       setSteps((s) => ({ ...s, [id]: { status: evt.status as StepStatus, message: String(evt.message ?? "") } }));
     } else if (evt.type === "result") {
       const record = evt.record as { slug: string };
@@ -169,7 +173,7 @@ export default function GenerateForm() {
   }
 
   const busy = phase === "running";
-  const showSteps = phase !== "idle" && steps.site.status !== "pending";
+  const showSteps = phase !== "idle" && STEPS.some((s) => steps[s.id].status !== "pending");
 
   return (
     <Card className="p-5 shadow-sm">
@@ -225,9 +229,11 @@ export default function GenerateForm() {
             </>
           ) : null}
         </label>
-        {health.ephemeral ? (
-          <span className="text-xs text-warn">No database configured: saved briefs are temporary.</span>
-        ) : null}
+        {health.state === "error" ? (
+          <span className="text-xs text-bad">{health.detail ?? "The Python backend isn't reachable."}</span>
+        ) : (
+          <span className="text-xs text-subtle">About a minute per brand.</span>
+        )}
       </div>
 
       {showSteps ? (

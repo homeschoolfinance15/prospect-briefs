@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlparse
 
 from schemas import PixelPing, StorefrontSignals, VendorHit
 
+from .signals import ad_channels, amazon_signals
 from .common import (
     MAX_REQUESTS_PER_PAGE,
     RequestBudget,
@@ -107,10 +108,11 @@ ALL_ORDERS_RE = re.compile(
     re.I,
 )
 
-DOM_PROBE_JS = """
+DOM_PROBE_JS = r"""
 () => {
   const w = window;
-  const html = (document.documentElement && document.documentElement.outerHTML || '').slice(0, 600000);
+  const full = (document.documentElement && document.documentElement.outerHTML) || '';
+  const html = full.slice(0, 600000);
   const gen = document.querySelector('meta[name="generator"]');
   return {
     shopify: !!w.Shopify,
@@ -122,6 +124,12 @@ DOM_PROBE_JS = """
     bigcommerce: !!w.BCData || html.includes('cdn11.bigcommerce.com'),
     magento: !!document.querySelector('script[type="text/x-magento-init"]') || html.includes('Magento_'),
     generator: gen ? gen.getAttribute('content') : null,
+    amazon_links: [...document.querySelectorAll('a[href]')].map(a => a.href)
+      .filter(h => /^https?:\/\/([a-z0-9-]+\.)*(amazon\.[a-z.]{2,6}|amzn\.to|a\.co)\//i.test(h)).slice(0, 40),
+    amazon_in_html: (full.match(/https?:(?:\\?\/){2}(?:[a-z0-9-]+\.)*(?:amazon\.[a-z.]{2,6}|amzn\.to)\\?\/[^"'\s<>]{0,200}/gi) || [])
+      .map(u => u.replace(/\\\//g, '/').replace(/\\+$/, '')).slice(0, 40),
+    bwp: /buy[-_ ]?with[-_ ]?prime|BuyWithPrime|bwp-widget/i.test(html),
+    where_to_buy_text: /where to buy/i.test((document.body && document.body.innerText) || ''),
   };
 }
 """
@@ -162,7 +170,7 @@ async def collect_storefront(
     sig = StorefrontSignals(input_domain=host)
     captured: list[CapturedRequest] = []
     docs: list[DocumentResponse] = []
-    state: dict = {"phase": "home", "home_text": "", "pdp_text": "", "dom": {}}
+    state: dict = {"phase": "home", "home_text": "", "pdp_text": "", "dom": {}, "dom_pages": {}}
 
     try:
         await asyncio.wait_for(_browse(sig, host, sample_product_url, captured, docs, state), timeout=timeout_s)
@@ -254,6 +262,7 @@ async def _browse(
             )
         state["home_text"] = clean_text(await safe_inner_text(page))
         state["dom"] = await _probe_dom(page)
+        state["dom_pages"]["home"] = dict(state["dom"])
 
         # 2) Product page: catches PDP-only tools (subscriptions, price tests, reviews).
         if not sample_product_url:
@@ -279,6 +288,7 @@ async def _browse(
                 )
             state["pdp_text"] = clean_text(await safe_inner_text(page))
             pdp_dom = await _probe_dom(page)
+            state["dom_pages"]["pdp"] = pdp_dom
             for k, v in pdp_dom.items():
                 if v and not state["dom"].get(k):
                     state["dom"][k] = v
@@ -340,6 +350,10 @@ def _analyze(
         sig.data_gaps.append("storefront: homepage text could not be extracted")
 
     _observability_notes(sig, flags)
+
+    reqs = [(c.url, c.resource_type, c.phase) for c in captured]
+    sig.ad_channels = ad_channels(reqs, sig.meta_pixel_audit.pixel_ids_found, sig.google_tag_ids)
+    sig.amazon = amazon_signals(reqs, state.get("dom_pages") or {}, {"home": home_text, "pdp": state.get("pdp_text") or ""})
 
     if not captured:
         sig.status = "unavailable"

@@ -55,8 +55,6 @@ export interface MetaPixelAudit {
   total_pixel_pings: number;
   fbevents_script_loaded: boolean;
   pings?: PixelPing[];
-  /** http-v1: where each pixel ID is configured (theme code, Shopify pixel config, GTM GTM-XXXX). */
-  config_locations?: Record<string, string[]>;
   duplicate_warning: boolean;
   notes: string[];
 }
@@ -69,8 +67,6 @@ export interface VendorHit {
   pages: string[];
   hosts: string[];
   sample_urls: string[];
-  /** http-v1: where the vendor was found: html, shopify_pixel_config, gtm. */
-  sources?: string[];
 }
 
 export interface StorefrontSignals {
@@ -114,42 +110,6 @@ export interface DerivedMetrics {
   sku_launch_velocity_ratio: number | null;
   attribution_stack: string[];
   notes: string[];
-}
-
-export interface TagSighting {
-  platform: string; // meta, tiktok, snap, pinterest, reddit, x, linkedin, microsoft, google_ads, ga4, gtm, google_tag, amazon
-  id: string;
-  where: string[]; // "theme code", "Shopify pixel config", "GTM GTM-XXXX"
-}
-
-export interface ShopifyPixel {
-  type: "APP" | "CUSTOM";
-  id: string;
-  api_client_id: string | null;
-  name: string | null;
-  config: Record<string, string>;
-  ids: string[];
-  urls: string[];
-}
-
-export interface ShopifyPixelsSignals {
-  found: boolean;
-  app_count: number;
-  custom_count: number;
-  custom_names: string[];
-  pixels: ShopifyPixel[];
-}
-
-export interface GtmContainer {
-  id: string;
-  ok: boolean;
-  error: string | null;
-  tag_count: number;
-  paused: number;
-  listeners: number;
-  tag_types: { fn: string; label: string; count: number }[];
-  ids: { platform: string; id: string }[];
-  vendor_hosts: string[];
 }
 
 export interface AmazonSignals {
@@ -229,7 +189,7 @@ export interface GoogleAdActivity {
   duration_s: number | null;
 }
 
-/** Deep scan only: public ad libraries (counts, no spend). */
+/** Public ad libraries (counts, no spend). */
 export interface AdActivity {
   collected_at: string;
   country: string;
@@ -240,14 +200,9 @@ export interface AdActivity {
 }
 
 export interface RawSignals {
-  /** "http-v1" for the Vercel HTTP scanner, "browser-v1" for the deep scan; absent for older browser records. */
+  /** "browser-v1"; absent on records saved before the field existed. */
   collector?: string;
   ad_activity?: AdActivity | null;
-  /** Set when ad_activity was copied from a saved deep scan of the same site. */
-  ad_activity_from?: { slug: string; collected_at: string } | null;
-  tags?: TagSighting[];
-  shopify_pixels?: ShopifyPixelsSignals;
-  gtm?: { containers: GtmContainer[] };
   amazon?: AmazonSignals;
   ad_channels?: AdChannel[];
   brand_name: string;

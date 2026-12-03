@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import logging
 import math
+import re
 import time
 from typing import Any, Awaitable, Callable, TypeVar
 
@@ -18,7 +19,7 @@ from schemas import AdActivity, CatalogSignals, DerivedMetrics, RawSignals, Stor
 
 from .ads import collect_ad_activity, summary_line
 from .catalog import collect_catalog
-from .common import env_bool, normalize_domain, short_error
+from .common import env_bool, normalize_domain, registrable_domain, short_error, strip_www
 from .storefront import attribution_hints, collect_storefront
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,8 @@ async def collect_raw_signals(
         return catalog, storefront
 
     catalog, storefront = await catalog_then_storefront()
+    if not brand:
+        brand = brand_from_title(storefront.page_title, catalog.resolved_domain or storefront.final_domain or host)
 
     ads: AdActivity | None = None
     if ad_activity if ad_activity is not None else env_bool("COLLECT_AD_ACTIVITY", True):
@@ -92,6 +95,8 @@ async def collect_raw_signals(
         catalog=catalog,
         storefront=storefront,
         derived=compute_derived(catalog, storefront),
+        amazon=storefront.amazon if storefront.status != "unavailable" else None,
+        ad_channels=storefront.ad_channels if storefront.status != "unavailable" else None,
         ad_activity=ads,
     )
     raw.data_gaps = [*catalog.data_gaps, *storefront.data_gaps, *(ads.data_gaps if ads else [])]
@@ -102,6 +107,17 @@ async def collect_raw_signals(
         "total": round(time.monotonic() - t0, 2),
     }
     return raw
+
+
+def brand_from_title(title: str | None, host: str) -> str:
+    """Brand name for an empty input: the title segment matching the domain ("Shop Protein Cereal | Magic Spoon"
+    on magicspoon.com -> "Magic Spoon"), else the domain's first label."""
+    label = registrable_domain(strip_www(host)).split(".")[0]
+    for seg in re.split(r"\s+[|–—:·-]\s+", title or ""):
+        norm = re.sub(r"[^a-z0-9]", "", seg.lower())
+        if norm and (norm in label or label in norm) and len(seg) <= 60:
+            return seg.strip()
+    return label.capitalize()
 
 
 async def _guard(name: str, coro: Awaitable[M], timeout_s: float, fallback: Callable[[], M]) -> M:

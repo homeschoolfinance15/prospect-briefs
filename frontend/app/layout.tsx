@@ -37,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="mx-auto max-w-5xl px-4 py-10">{children}</main>
         <footer className="mx-auto max-w-5xl px-4 pb-10 text-xs text-subtle">
-          Built from public data only: the brand&apos;s own storefront, catalog and tag containers. Collected sections state
+          Built from public data only: the brand&apos;s own storefront and catalog, and the public Meta and Google ad libraries. Collected sections state
           what was found; AI claims are tagged as fact, math or hypothesis; anything not collected is listed as a gap.
         </footer>
       </body>

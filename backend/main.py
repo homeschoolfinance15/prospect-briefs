@@ -72,7 +72,7 @@ if not _native_pna:  # older Starlette: add the PNA preflight header ourselves
 
 
 class GenerateRequest(BaseModel):
-    brand_name: str = Field(min_length=1, max_length=120)
+    brand_name: str = Field(default="", max_length=120)  # empty: taken from the site's title
     domain: str = Field(min_length=3, max_length=255)
     llm: LLMOverride | None = None
     run_analysis: bool = True
@@ -81,10 +81,7 @@ class GenerateRequest(BaseModel):
     @field_validator("brand_name")
     @classmethod
     def _brand(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("brand_name is empty")
-        return v
+        return (v or "").strip()
 
     @field_validator("domain")
     @classmethod

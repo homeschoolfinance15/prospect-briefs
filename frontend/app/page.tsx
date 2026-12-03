@@ -13,8 +13,8 @@ const STEPS = [
     body: "Product count, price points, share on sale, subscriptions and launch pace, from the store's public catalog.",
   },
   {
-    title: "Tags, Amazon & vendors",
-    body: "Ad-platform tags, Amazon signals and every vendor in the page HTML, Shopify's pixel config and the GTM container.",
+    title: "Storefront & ads",
+    body: "A real browser visits the store: ad-platform tags, Amazon signals, every vendor, then active ads in the Meta and Google ad libraries.",
   },
   {
     title: "AI verdict (optional)",
@@ -31,11 +31,11 @@ export default async function Home() {
         <div className="max-w-2xl space-y-3">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Know the brand before the first call.</h1>
           <p className="text-lg leading-relaxed text-muted">
-            Enter an e-commerce site. In a few seconds you get its catalog and pricing numbers, the ad platforms it has
-            tracking tags for, its Amazon signals and every marketing vendor its storefront references, with an
-            optional AI verdict on fit for Laurence. Got a list?{" "}
+            Enter an e-commerce site. In about a minute you get its catalog and pricing numbers, the ad platforms it has
+            tracking tags for, its Amazon signals, every marketing vendor its storefront contacts and its active ads in
+            the Meta and Google ad libraries, with an optional AI verdict on fit for Laurence. Got a list?{" "}
             <Link href="/batch" className="font-medium text-accent hover:underline">
-              Scan up to 25 at once
+              Scan several in a row
             </Link>
             .
           </p>
@@ -60,16 +60,10 @@ export default async function Home() {
             Saved briefs <span className="font-normal text-subtle">{briefs.length}</span>
           </h2>
           <span className="text-xs text-subtle">
-            {source === "mysql" ? "MySQL" : source === "ephemeral_json" ? "temporary storage" : "local storage"}
+            {source === "mysql" ? "MySQL" : source === "local_json" ? "local storage" : ""}
           </span>
         </div>
         {error ? <Notice tone="bad">{error}</Notice> : null}
-        {source === "ephemeral_json" ? (
-          <Notice tone="warn">
-            No database is configured (<code className="font-mono text-xs">MYSQL_URL</code>), so saved briefs live in this
-            server instance&apos;s temporary storage and can disappear.
-          </Notice>
-        ) : null}
         {!error && briefs.length === 0 ? <Notice>No briefs yet. Create one above.</Notice> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {briefs.map((b) => (
@@ -100,12 +94,8 @@ function BriefCard({ b }: { b: BriefSummary }) {
           <FitBadge score={b.has_brief ? b.fit_score : null} />
         </div>
         <p className="mt-4 text-sm text-muted">{facts.join(" · ") || "—"}</p>
-        <p className="mt-1 truncate text-sm text-muted" title={b.ad_channels.join(", ")}>
-          {b.collector === "http-v1"
-            ? b.ad_channels.length
-              ? `Tags: ${b.ad_channels.join(", ")}`
-              : "No ad-platform tags found"
-            : "Browser deep scan"}
+        <p className="mt-1 truncate text-sm text-muted" title={(b.ad_channels ?? []).join(", ")}>
+          {b.ad_channels?.length ? `Tags: ${b.ad_channels.join(", ")}` : b.collector ? "No ad-platform tags found" : "Ad channels not in this brief"}
         </p>
         {amazon !== null && amazon !== undefined ? (
           <p className="mt-1 text-sm text-muted">Amazon signals: {amazon}</p>

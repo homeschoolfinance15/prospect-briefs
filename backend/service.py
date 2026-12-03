@@ -61,6 +61,7 @@ async def generate_and_save(
         raw = await collect_raw_signals(
             brand, host, collection_mode=collection_mode, progress=progress, ad_activity=ad_activity
         )
+    brand = raw.brand_name
 
     brief_data: dict[str, Any] = {}
     analysis = await _maybe_analyze(raw, llm, run_analysis, progress)

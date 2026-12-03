@@ -90,6 +90,10 @@ def _json_or_none(value: Any) -> Any:
     return value
 
 
+def _nullish(v: Any) -> Any:
+    return None if v in (None, "null") else v
+
+
 def summarize(record: Record) -> Record:
     """Card-level fields for the home grid (mirrors the SQL summary query)."""
     raw = record.get("raw_signals") or {}
@@ -98,6 +102,9 @@ def summarize(record: Record) -> Record:
     storefront = raw.get("storefront") or {}
     derived = raw.get("derived") or {}
     fit = brief.get("laurence_fit_score")
+    ads = raw.get("ad_activity") or {}
+    meta = ads.get("meta") or {}
+    google = ads.get("google") or {}
     return {
         "slug": record["slug"],
         "brand_name": record["brand_name"],
@@ -113,8 +120,25 @@ def summarize(record: Record) -> Record:
         "catalog_method": catalog.get("catalog_method"),
         "vendor_count": len(storefront["vendors"]) if isinstance(storefront.get("vendors"), list) else None,
         "attribution_stack": derived.get("attribution_stack") or [],
+        "ad_channels": [c.get("channel") for c in raw.get("ad_channels") or [] if isinstance(c, dict)],
+        "amazon_signal_count": (raw.get("amazon") or {}).get("signal_count"),
+        "collector": raw.get("collector"),
+        **ad_summary(meta.get("outcome"), meta.get("active_ads_reported"), meta.get("cards_parsed"),
+                     google.get("status"), google.get("ad_count_text"), google.get("ad_count_max")),
         "has_brief": fit is not None,
     }
+
+
+def ad_summary(outcome, reported, parsed, g_status, g_text, g_max) -> Record:
+    """Meta count is a real 0 only when the matched page had no active ads; not found stays None."""
+    if outcome == "page_no_active_ads":
+        meta = 0
+    elif outcome in ("page_found", "advertiser_cards_only"):
+        meta = reported if reported is not None else parsed
+    else:
+        meta = None
+    google = (g_text or f"{g_max or 0} ads") if g_status == "ok" else None
+    return {"meta_active_ads": meta, "meta_outcome": outcome, "google_ads": google}
 
 
 # --------------------------------------------------------------------------- #
@@ -169,7 +193,16 @@ class MySQLStore:
           JSON_EXTRACT(raw_signals, '$.catalog.sku_count_estimate') AS sku_count_estimate,
           JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.catalog.catalog_method')) AS catalog_method,
           JSON_LENGTH(raw_signals, '$.storefront.vendors') AS vendor_count,
-          JSON_EXTRACT(raw_signals, '$.derived.attribution_stack') AS attribution_stack
+          JSON_EXTRACT(raw_signals, '$.derived.attribution_stack') AS attribution_stack,
+          JSON_EXTRACT(raw_signals, '$.ad_channels[*].channel') AS ad_channels,
+          JSON_EXTRACT(raw_signals, '$.amazon.signal_count') AS amazon_signal_count,
+          JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.collector')) AS collector,
+          JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.meta.outcome')) AS meta_outcome,
+          JSON_EXTRACT(raw_signals, '$.ad_activity.meta.active_ads_reported') AS meta_reported,
+          JSON_EXTRACT(raw_signals, '$.ad_activity.meta.cards_parsed') AS meta_parsed,
+          JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.google.status')) AS google_status,
+          JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.ad_activity.google.ad_count_text')) AS google_text,
+          JSON_EXTRACT(raw_signals, '$.ad_activity.google.ad_count_max') AS google_max
         FROM briefs ORDER BY updated_at DESC, id DESC LIMIT %s
     """
 
@@ -228,6 +261,11 @@ class MySQLStore:
                     "catalog_method": None if r["catalog_method"] in (None, "null") else r["catalog_method"],
                     "vendor_count": _json_or_none(r["vendor_count"]),
                     "attribution_stack": _json_or_none(r["attribution_stack"]) or [],
+                    "ad_channels": _json_or_none(r["ad_channels"]) or [],
+                    "amazon_signal_count": _json_or_none(r["amazon_signal_count"]),
+                    "collector": _nullish(r["collector"]),
+                    **ad_summary(_nullish(r["meta_outcome"]), _json_or_none(r["meta_reported"]), _json_or_none(r["meta_parsed"]),
+                                 _nullish(r["google_status"]), _nullish(r["google_text"]), _json_or_none(r["google_max"])),
                     "has_brief": fit is not None,
                 }
             )

@@ -11,7 +11,6 @@ import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActi
 import { briefToMarkdown } from "@/lib/markdown";
 import { hasBrief, vendorsOf, type AdActivity, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
 
-const isHttp = (raw: RawSignals) => raw.collector === "http-v1";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +79,7 @@ function BreakEven({ slug, site }: { slug: string; site: SiteInputs }) {
 function Header({ record, markdown, roas }: { record: BriefRecord; markdown: string; roas: { slug: string; site: SiteInputs } }) {
   const raw = record.raw_signals;
   const resolved = raw.resolved_domain && raw.resolved_domain !== record.domain ? raw.resolved_domain : null;
-  const meta = [raw.storefront.platform, catalogSource(raw.catalog.catalog_method), `${isHttp(raw) ? "Scanned" : "Collected"} ${longDate(raw.collected_at)}`];
+  const meta = [raw.storefront.platform, catalogSource(raw.catalog.catalog_method), `Collected ${longDate(raw.collected_at)}`];
   return (
     <header className="space-y-3">
       <BackLink />
@@ -249,7 +248,7 @@ function AmazonChannels({ raw }: { raw: RawSignals }) {
   if (!a || !channels) {
     return (
       <Section n={1} title="Amazon & ad channels" lede="Amazon presence and ad-platform tags on the brand's own pages.">
-        <Notice>Not part of this brief (made by the browser deep scan or an earlier version). Create the brief from this site to add Amazon and ad-channel data.</Notice>
+        <Notice>Not part of this brief (saved by an earlier version). Create the brief again to add Amazon and ad-channel data.</Notice>
       </Section>
     );
   }
@@ -320,7 +319,7 @@ function AmazonChannels({ raw }: { raw: RawSignals }) {
               </dl>
             </>
           ) : (
-            <p className="text-[15px] text-muted">No ad-platform tags found in the HTML, Shopify pixel config or GTM containers.</p>
+            <p className="text-[15px] text-muted">No requests to ad platforms during the homepage + product page visit.</p>
           )}
         </Card>
       </div>
@@ -340,12 +339,8 @@ function AdActivitySection({ record }: { record: BriefRecord }) {
     return (
       <Section n={2} title="Ad activity" lede={AD_LEDE}>
         <Notice>
-          Ad activity: available in the deep scan. Public ad libraries need a real browser, so{" "}
-          {isHttp(raw) ? "this HTTP scan doesn't read them" : "this brief (made before the ad-library step existed) doesn't include them"}. Run{" "}
-          <code className="rounded bg-sunken px-1 py-px font-mono text-xs break-all">
-            python run_local.py --brand &quot;{record.brand_name}&quot; --domain {record.domain}
-          </code>{" "}
-          in <code className="font-mono text-xs">backend/</code> with the same storage to add it.
+          Ad activity wasn&apos;t collected for this brief (the ad-library step was skipped, or the brief predates it).
+          Create the brief again to add it.
         </Notice>
       </Section>
     );
@@ -359,15 +354,6 @@ function AdActivitySection({ record }: { record: BriefRecord }) {
       right={
         <span className="text-xs text-subtle">
           Collected {longDate(a.collected_at)}
-          {raw.ad_activity_from && raw.ad_activity_from.slug !== record.slug ? (
-            <>
-              {" "}
-              by the{" "}
-              <Link href={`/brief/${raw.ad_activity_from.slug}`} className="text-accent hover:underline">
-                deep scan
-              </Link>
-            </>
-          ) : null}
         </span>
       }
     >
@@ -720,16 +706,6 @@ function eventIdFact(pings: PixelPing[]): string {
 
 function pixelSummary(raw: RawSignals): { title: string; body: string; tone?: Tone } {
   const px = raw.storefront.meta_pixel_audit;
-  if (isHttp(raw)) {
-    const locs = px.config_locations ?? {};
-    const ids = px.pixel_ids_found;
-    if (!ids.length) return { title: "not found", body: "No Meta pixel ID in the HTML, Shopify pixel config or decoded GTM containers." };
-    return {
-      title: ids.length > 1 ? `${ids.length} pixel IDs configured` : `pixel ${ids[0]}`,
-      body: ids.map((id) => `${id}: configured in ${(locs[id] ?? []).length} place${(locs[id] ?? []).length === 1 ? "" : "s"} (${(locs[id] ?? []).join(", ")})`).join(". ") + ". Firing not observed (no JavaScript executed).",
-      tone: ids.length > 1 ? "warn" : undefined,
-    };
-  }
   const ids = px.pixel_ids_found;
   const pings = px.pings ?? [];
   const homePv = pings.filter((p) => p.event === "PageView" && p.page === "home");
@@ -769,11 +745,7 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
     <Section
       n={5}
       title="Tracking & measurement"
-      lede={
-        isHttp(raw)
-          ? "Found in the homepage and product page HTML, Shopify's pixel config and decoded GTM containers."
-          : "Requests observed during a homepage + product page visit."
-      }
+      lede="Requests observed during a homepage + product page visit."
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Fact title={`Meta pixel: ${px.title}`} tone={px.tone}>
@@ -782,11 +754,7 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
         <Fact title={fp.detected ? "First-party tracking endpoint: found" : "First-party tracking endpoint: not observed"}>
           {fp.detected
             ? `Tracking-style URLs on ${fp.subdomains.join(", ") || "the store's own domain"}.`
-            : isHttp(raw)
-              ? fp.custom_subdomains_seen.length
-                ? `Other first-party subdomains referenced: ${fp.custom_subdomains_seen.join(", ")}.`
-                : "No tracking-style URLs on the store's own domains in the scanned pages."
-              : "No tracking requests to the store's own domains in the homepage + product page visit."}
+            : "No tracking requests to the store's own domains in the homepage + product page visit."}
           {fp.detected && endpoint ? (
             <span className="mt-1 block truncate font-mono text-xs text-subtle" title={endpoint}>
               {endpoint}
@@ -795,12 +763,8 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
         </Fact>
         <Fact title={attribution.length ? `Attribution tools: ${attribution.join(", ")}` : "Attribution tools: not observed"}>
           {attribution.length
-            ? isHttp(raw)
-              ? `${attribution.join(", ")} referenced in the scanned code or config.`
-              : `Requests to ${attribution.join(", ")} observed.`
-            : isHttp(raw)
-              ? "No Triple Whale, Northbeam, Rockerbox or Elevar in the scanned code or config."
-              : "No Triple Whale, Northbeam, Rockerbox or Elevar requests in the homepage + product page visit."}
+            ? `Requests to ${attribution.join(", ")} observed.`
+            : "No Triple Whale, Northbeam, Rockerbox or Elevar requests in the homepage + product page visit."}
           {s.google_tag_ids.length ? (
             <span className="mt-1 block truncate text-xs text-subtle" title={s.google_tag_ids.join(", ")}>
               Google tag IDs: {s.google_tag_ids.join(", ")}
@@ -808,78 +772,10 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
           ) : null}
         </Fact>
       </div>
-      {isHttp(raw) ? <ConfigCards raw={raw} /> : null}
       <Vendors raw={raw} brief={brief} />
     </Section>
   );
 }
-
-function ConfigCards({ raw }: { raw: RawSignals }) {
-  const gtm = raw.gtm?.containers ?? [];
-  const px = raw.shopify_pixels;
-  return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      <Card className="min-w-0 p-4">
-        <div className="text-sm font-semibold">Google Tag Manager</div>
-        {gtm.length ? (
-          <div className="mt-2 space-y-3">
-            {gtm.map((g) => (
-              <div key={g.id}>
-                <div className="font-mono text-xs text-subtle">{g.id}</div>
-                {g.ok ? (
-                  <>
-                    <p className="text-sm text-muted">
-                      {g.tag_count - g.listeners - g.paused} tags{g.paused ? `, ${g.paused} paused` : ""}
-                      {g.listeners ? `, ${g.listeners} triggers` : ""}
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {g.tag_types.slice(0, 10).map((t) => (
-                        <Pill key={t.fn} title={t.fn}>
-                          {t.label} × {t.count}
-                        </Pill>
-                      ))}
-                    </div>
-                    {g.ids.length ? (
-                      <p className="mt-1 break-words text-xs text-subtle">IDs inside: {g.ids.map((i) => i.id).join(", ")}</p>
-                    ) : null}
-                  </>
-                ) : (
-                  <p className="text-sm text-muted">Not decoded: {g.error}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-1 text-[15px] text-muted">No GTM container ID found in the scanned pages.</p>
-        )}
-      </Card>
-      <Card className="min-w-0 p-4">
-        <div className="text-sm font-semibold">Shopify pixels</div>
-        {px?.found ? (
-          <>
-            <p className="mt-1 text-[15px] text-muted">
-              {px.app_count} app pixels and {px.custom_count} custom pixels in Shopify&apos;s pixel config.
-            </p>
-            {px.custom_names.length ? (
-              <div className="mt-2">
-                <div className="text-xs font-medium text-subtle">Custom pixel names</div>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {px.custom_names.map((n, i) => (
-                    <Pill key={`${n}-${i}`}>{n}</Pill>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <p className="mt-1 text-[15px] text-muted">No Shopify pixel config in the scanned pages.</p>
-        )}
-      </Card>
-    </div>
-  );
-}
-
-const SOURCE_LABEL: Record<string, string> = { html: "HTML", shopify_pixel_config: "Shopify pixel config", gtm: "GTM" };
 
 const KIND_LABEL: Record<VendorHit["kind"], string> = {
   third_party: "",
@@ -912,10 +808,8 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
   if (!legacy && vendors.length === 0) {
     return (
       <Notice>
-        {s.status !== "unavailable" && (isHttp(raw) || s.requests_captured >= 25)
-          ? isHttp(raw)
-            ? "No third-party vendors referenced in the scanned HTML, Shopify pixel config or GTM containers."
-            : `No third-party vendors contacted in ${num(s.requests_captured)} requests; only ${s.platform} scripts loaded.`
+        {s.status !== "unavailable" && s.requests_captured >= 25
+          ? `No third-party vendors contacted in ${num(s.requests_captured)} requests; only ${s.platform} scripts loaded.`
           : "No vendors captured (see caveats)."}
       </Notice>
     );
@@ -937,12 +831,10 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
         <div>
           <div className="text-sm font-semibold">
-            {isHttp(raw) ? "Every vendor referenced" : "Every vendor the storefront contacts"} ({vendors.length})
+            Every vendor the storefront contacts ({vendors.length})
           </div>
           <div className="text-xs text-subtle">
-            {isHttp(raw)
-              ? `Homepage + product page HTML, Shopify pixel config and GTM · ${num(s.requests_after_funnel)} references`
-              : `Homepage + one product page · ${num(s.requests_after_funnel)} of ${num(s.requests_captured)} requests`}{" "}
+            {`Homepage + one product page · ${num(s.requests_after_funnel)} of ${num(s.requests_captured)} requests`}{" "}
             · fonts and public code CDNs excluded
           </div>
         </div>
@@ -978,11 +870,6 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
                         {named ? <span className="text-[15px] font-medium">{named}</span> : null}
                         <span className={named ? "break-all font-mono text-xs text-subtle" : "break-all font-mono text-sm"}>{v.domain}</span>
                         {KIND_LABEL[v.kind] ? <span className="text-xs text-warn">{KIND_LABEL[v.kind]}</span> : null}
-                        {(v.sources ?? []).map((src) => (
-                          <span key={src} className="rounded bg-sunken px-1.5 text-[11px] text-subtle">
-                            {SOURCE_LABEL[src] ?? src}
-                          </span>
-                        ))}
                       </div>
                       {c?.significance && c.significance !== "Unidentified" ? (
                         <p className="text-sm text-muted">{c.significance}</p>
@@ -994,7 +881,7 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
                     </div>
                     {v.requests ? (
                       <span className="shrink-0 pt-0.5 text-xs tabular-nums text-subtle">
-                        {v.requests} {isHttp(raw) ? "ref" : "req"}
+                        {v.requests} req
                       </span>
                     ) : null}
                   </li>

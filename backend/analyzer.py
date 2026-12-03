@@ -23,7 +23,7 @@ DEFAULT_MODELS = {
     "api.groq.com": "llama-3.3-70b-versatile",
     "api.openai.com": "gpt-4o-mini",
 }
-PROMPT_VERSION = "2026-12-v2"
+PROMPT_VERSION = "2026-12-v3"
 
 MaturityStage = Literal["Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated"]
 STAGES: tuple[str, ...] = ("Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated")
@@ -193,7 +193,10 @@ empower, holistic, supercharge, revolutionize, best-in-class, world-class. Short
 found for X"; never state that the brand advertises, buys media or spends on X except inside a \
 [Hypothesis] item. The same goes for causes: an observation (e.g. two PageView events with different \
 event IDs) is an [Observed Fact]; any explanation of why is a [Hypothesis].
-6. ad_activity holds counts from the Meta Ad Library and the Google Ads Transparency Center (US, active or \
+6. ad_channels lists ad platforms the storefront sent requests to (tags found). amazon lists Amazon signals on the \
+brand's own pages (ad tags that loaded, Buy with Prime, links and ASINs, Amazon text). amazon.com was not visited, so \
+no Amazon signal does not mean the brand isn't on Amazon.
+7. ad_activity holds counts from the Meta Ad Library and the Google Ads Transparency Center (US, active or \
 recently shown ads). They are counts, not spend: never convert them into budget, spend or revenue except \
 as an explicit [Hypothesis] range with its formula. Counts, ages, formats, landing domains and offer terms \
 are [Observed Fact] (cite the field, e.g. "ad_activity.meta.active_ads_reported = 144"). What they suggest \
@@ -315,6 +318,8 @@ def compact_signals(raw: RawSignals) -> dict[str, Any]:
             "homepage_text": (s.homepage_text or "")[:1500] or None,
         },
         "derived": raw.derived.model_dump(),
+        "ad_channels": [{"channel": c.channel, "evidence": c.evidence[:3]} for c in raw.ad_channels or []],
+        "amazon": raw.amazon.model_dump() if raw.amazon else None,
         "ad_activity": compact_ad_activity(raw),
         "data_gaps": raw.data_gaps,
     }

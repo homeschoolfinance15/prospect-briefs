@@ -146,6 +146,25 @@ class VendorHit(BaseModel):
     sample_urls: list[str] = Field(default_factory=list, description="host+path, query stripped.")
 
 
+class AmazonSignals(BaseModel):
+    """Amazon presence on the brand's own pages (amazon.com is not visited)."""
+
+    ad_tags: list[str] = Field(default_factory=list, description="Requests to amazon-adsystem.com during the visit.")
+    attribution_links: list[str] = Field(default_factory=list, description="Amazon links carrying Attribution parameters.")
+    buy_with_prime: list[str] = Field(default_factory=list)
+    store_links: list[str] = Field(default_factory=list)
+    asins: list[str] = Field(default_factory=list)
+    text_mentions: list[str] = Field(default_factory=list)
+    where_to_buy: list[str] = Field(default_factory=list)
+    signal_count: int = 0
+    signals: list[str] = Field(default_factory=list, description="Names of the signal types found.")
+
+
+class AdChannel(BaseModel):
+    channel: str
+    evidence: list[str] = Field(default_factory=list)
+
+
 class StorefrontSignals(BaseModel):
     status: CollectorStatus = "unavailable"
     input_domain: str
@@ -171,6 +190,10 @@ class StorefrontSignals(BaseModel):
         default=None, description="0.0 = free shipping on all orders; None = not observed."
     )
     free_shipping_evidence: str | None = None
+
+    # Computed here, stored once at the top level of RawSignals.
+    amazon: AmazonSignals = Field(default_factory=AmazonSignals, exclude=True)
+    ad_channels: list[AdChannel] = Field(default_factory=list, exclude=True)
 
     pages_visited: list[str] = Field(default_factory=list)
     sample_product_url_used: str | None = None
@@ -292,6 +315,8 @@ class RawSignals(BaseModel):
     catalog: CatalogSignals
     storefront: StorefrontSignals
     derived: DerivedMetrics = Field(default_factory=DerivedMetrics)
+    amazon: AmazonSignals | None = None
+    ad_channels: list[AdChannel] | None = None
     ad_activity: AdActivity | None = None
 
     data_gaps: list[str] = Field(default_factory=list)

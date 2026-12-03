@@ -8,17 +8,17 @@ import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 import { adCells } from "@/lib/ad-activity";
 import { DEFAULT_ASSUMPTIONS, describeAssumptions, explainRoas, explanationLines, type Explanation } from "@/lib/roas";
-import type { FounderBrief, RawSignals } from "@/lib/types";
+import { hasBrief, type BriefRecord, type FounderBrief, type RawSignals } from "@/lib/types";
 
 const ROAS_TOOLTIP = `Default assumptions: ${describeAssumptions(DEFAULT_ASSUMPTIONS)}; shipping brand-paid when the order clears the free-shipping threshold (or when no threshold was found). Order value = catalog median price, discount = median markdown.`;
 
 const AD_TOOLTIP =
-  "From a saved deep scan of this site (Meta Ad Library and Google Ads Transparency Center, US). The HTTP scan can't read ad libraries; run the deep scan (backend/run_local.py) to fill these in. Counts only: no spend is public.";
+  "Meta Ad Library and Google Ads Transparency Center (US), collected during the scan. Counts only: no spend is public.";
 
 const MAX_ROWS = 25;
-const CONCURRENCY = 3;
+const PACE_MS = 10_000;
 
-type Status = "queued" | "scanning" | "analyzing" | "done" | "error";
+type Status = "queued" | "scanning" | "done" | "error";
 interface Row {
   key: string;
   brand: string;
@@ -30,6 +30,7 @@ interface Row {
   error?: string;
   seconds?: number;
   slug?: string;
+  step?: string;
 }
 
 type SortKey =
@@ -109,12 +110,12 @@ function AdTds({ raw }: { raw: RawSignals | undefined }) {
   if (!a.has) {
     return (
       <td colSpan={4} className="px-3 py-2.5 text-left text-xs text-subtle" title={AD_TOOLTIP}>
-        deep scan only
+        not collected
       </td>
     );
   }
   const from = raw.ad_activity?.collected_at?.slice(0, 10);
-  const title = `${AD_TOOLTIP}\n\nCollected ${from}${raw.ad_activity_from ? ` (brief /${raw.ad_activity_from.slug})` : ""}.`;
+  const title = `${AD_TOOLTIP}\n\nCollected ${from}.`;
   return (
     <>
       <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
@@ -146,8 +147,6 @@ export default function BatchRunner() {
   const [running, setRunning] = useState(false);
   const [withAi, setWithAi] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "default", dir: -1 });
-  const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [openRoas, setOpenRoas] = useState<string | null>(null);
   const rowsRef = useRef<Row[]>([]);
   const canAi = settings.apiKey.trim().length > 0 || !!health.serverKey;
@@ -158,31 +157,60 @@ export default function BatchRunner() {
     setRows(rowsRef.current);
   }
 
+  /** One full deep scan through the backend (saved there as it finishes), progress streamed as NDJSON. */
   async function scanOne(row: Row) {
     const t0 = Date.now();
-    update(row.key, { status: "scanning" });
+    const runAi = withAi && canAi;
+    update(row.key, { status: "scanning", step: "starting" });
     try {
-      const res = await fetch("/api/scan", {
+      const res = await fetch("/api/briefs/generate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ domain: row.domain, brand_name: row.brand }),
+        body: JSON.stringify({ domain: row.domain, brand_name: row.brand, run_analysis: runAi, llm: runAi ? llmPayload(settings) : undefined }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.raw) throw new Error(data.detail ?? `HTTP ${res.status}`);
-      const raw = data.raw as RawSignals;
-      update(row.key, { raw, brand: raw.brand_name, seconds: Math.round((Date.now() - t0) / 100) / 10 });
-      if (withAi && canAi) {
-        update(row.key, { status: "analyzing" });
-        const ai = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ raw, llm: llmPayload(settings) }),
-        });
-        const aiData = await ai.json().catch(() => ({}));
-        if (ai.ok && aiData.brief) update(row.key, { brief: aiData.brief });
-        else update(row.key, { aiError: aiData.detail ?? `HTTP ${ai.status}` });
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail ?? `HTTP ${res.status}`);
       }
-      update(row.key, { status: "done" });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let finished = false;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          let evt: Record<string, unknown>;
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (evt.type === "step" && evt.status === "running") update(row.key, { step: String(evt.message ?? evt.step) });
+          if (evt.type === "error") throw new Error(String(evt.message ?? "Scan failed"));
+          if (evt.type === "result") {
+            const record = evt.record as BriefRecord;
+            const analysis = evt.analysis as { status: string; error: string | null };
+            const brief = hasBrief(record.brief_data) ? record.brief_data : undefined;
+            update(row.key, {
+              raw: record.raw_signals,
+              brief,
+              slug: record.slug,
+              brand: record.brand_name,
+              aiError: analysis.status === "failed" ? (analysis.error ?? "AI verdict failed") : undefined,
+              status: "done",
+              seconds: Math.round((Date.now() - t0) / 100) / 10,
+            });
+            finished = true;
+          }
+        }
+      }
+      if (!finished) throw new Error("The connection dropped before the scan finished.");
     } catch (e) {
       update(row.key, { status: "error", error: e instanceof Error ? e.message : String(e), seconds: Math.round((Date.now() - t0) / 100) / 10 });
     }
@@ -192,40 +220,13 @@ export default function BatchRunner() {
     const initial: Row[] = parsed.map((p, i) => ({ key: `${i}-${p.domain}`, brand: p.brand, domain: p.domain, status: "queued" }));
     rowsRef.current = initial;
     setRows(initial);
-    setSaveMsg(null);
     setRunning(true);
-    let next = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, initial.length) }, async () => {
-        while (next < initial.length) await scanOne(initial[next++]);
-      }),
-    );
-    setRunning(false);
-  }
-
-  async function saveAll() {
-    const done = rowsRef.current.filter((r) => r.status === "done" && r.raw);
-    if (!done.length) return;
-    setSaving(true);
-    setSaveMsg(null);
-    try {
-      const res = await fetch("/api/briefs/save", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ items: done.map((r) => ({ raw_signals: r.raw, brief_data: r.brief ?? null })) }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail ?? `HTTP ${res.status}`);
-      for (const s of data.saved as { slug: string; domain: string }[]) {
-        const row = rowsRef.current.find((r) => r.raw?.input_domain === s.domain);
-        if (row) update(row.key, { slug: s.slug });
-      }
-      setSaveMsg(`Saved ${data.saved.length}${data.failed.length ? `, ${data.failed.length} failed` : ""}.`);
-    } catch (e) {
-      setSaveMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setSaving(false);
+    // One at a time: the backend runs one browser, and the ad libraries are paced.
+    for (let i = 0; i < initial.length; i++) {
+      if (i) await new Promise((r) => setTimeout(r, PACE_MS));
+      await scanOne(initial[i]);
     }
+    setRunning(false);
   }
 
   function exportCsv() {
@@ -379,12 +380,8 @@ export default function BatchRunner() {
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              {saveMsg ? <span className="text-xs text-subtle">{saveMsg}</span> : null}
               <Button onClick={exportCsv} disabled={!doneCount}>
                 Export CSV
-              </Button>
-              <Button onClick={saveAll} disabled={running || saving || !rows.some((r) => r.status === "done")}>
-                {saving ? "Saving…" : "Save all"}
               </Button>
             </div>
           </div>
@@ -429,8 +426,10 @@ export default function BatchRunner() {
                           {r.seconds ? ` · ${r.seconds}s` : ""}
                         </div>
                         {r.status === "error" ? <div className="text-xs text-bad">{r.error}</div> : null}
-                        {r.status === "scanning" || r.status === "analyzing" || r.status === "queued" ? (
-                          <div className="text-xs text-accent">{r.status}…</div>
+                        {r.status === "scanning" || r.status === "queued" ? (
+                          <div className="max-w-[14rem] truncate text-xs text-accent" title={r.step}>
+                            {r.status === "queued" ? "queued…" : (r.step ?? "scanning…")}
+                          </div>
                         ) : null}
                         {r.aiError ? <div className="text-xs text-warn">AI: {r.aiError}</div> : null}
                       </td>
