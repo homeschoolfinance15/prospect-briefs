@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // mysql2 uses Node built-ins (net/tls); keep it out of the server bundle.
-  serverExternalPackages: ["mysql2"],
+  // Self-contained server in .next/standalone for the Docker image (frontend/Dockerfile).
+  output: "standalone",
   poweredByHeader: false,
 };
 

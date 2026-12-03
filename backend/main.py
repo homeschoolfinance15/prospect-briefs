@@ -61,6 +61,23 @@ app.add_middleware(
 )
 
 
+_TOKEN = os.getenv("BACKEND_TOKEN", "").strip()
+
+
+@app.middleware("http")
+async def require_token(request, call_next):
+    """When BACKEND_TOKEN is set (any public deployment), every call except /health must carry it in
+    X-Backend-Token. The site's server adds it; browsers never see it."""
+    if _TOKEN and request.url.path != "/health" and request.method != "OPTIONS":
+        import hmac
+
+        from fastapi.responses import JSONResponse
+
+        if not hmac.compare_digest(request.headers.get("x-backend-token", ""), _TOKEN):
+            return JSONResponse({"detail": "Missing or wrong X-Backend-Token."}, status_code=401)
+    return await call_next(request)
+
+
 if not _native_pna:  # older Starlette: add the PNA preflight header ourselves
 
     @app.middleware("http")

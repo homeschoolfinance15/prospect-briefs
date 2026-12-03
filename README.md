@@ -68,6 +68,36 @@ cd backend
 .venv/bin/python smoke_collectors.py --domain graza.co --brand Graza --only ads   # one step, nothing saved
 ```
 
+Or both in containers: `docker compose up --build`, then open http://localhost:3000.
+
+## Deploy to Google Cloud (Cloud Run)
+
+Two Cloud Run services, built in the cloud from the two Dockerfiles:
+
+| Service | From | Size | Why |
+|---|---|---|---|
+| `prospect-briefs-api` | `backend/Dockerfile` | 2 GiB, 2 CPU, 1 instance, 15 min timeout | Runs headless Chromium; one browser at a time, the rest queue |
+| `prospect-briefs-web` | `frontend/Dockerfile` | 512 MiB | The site; calls the api server-to-server |
+
+```bash
+# once: install the gcloud CLI, then
+gcloud auth login
+# deploy (re-run to redeploy); MYSQL_URL and LLM_API_KEY are optional
+PROJECT_ID=your-project MYSQL_URL='mysql://USER:PASS@HOST:4000/briefs?ssl=true' ./deploy/gcp/deploy.sh
+```
+
+The script enables the APIs, stores secrets in Secret Manager, builds both images with Cloud Build (no local
+Docker needed), deploys them, and prints the site URL. The api is public but every call except `/health` needs
+a random `X-Backend-Token` that only the site's server knows. Both services scale to zero when idle, so you
+pay mainly while scans run.
+
+**Storage:** Cloud Run's disk is temporary. Set `MYSQL_URL` to keep briefs: a free
+[TiDB Cloud Serverless](https://tidbcloud.com) database works (MySQL-compatible), or Cloud SQL for MySQL. The
+table is created on first use.
+
+**From a data center:** stores and the ad libraries can treat cloud IPs differently from a home connection (bot
+checks, login walls). Anything blocked shows up in the brief as a data gap rather than an error.
+
 ## How it works
 
 ```
@@ -119,4 +149,3 @@ renderer, a request cap per page) and one collection runs at a time.
 - Ad counts are a proxy for activity, not spend. Meta stats (age, formats, landing, offers) cover the ads parsed
   (up to 100), not every active ad; Ad Library start dates count relaunched, duplicated and DCO ads as new. A
   brand advertising under a page whose name and links don't match it is reported as not found, not as 0.
-- Not deployed yet: the backend needs a host with a browser and about 1 GB of memory.

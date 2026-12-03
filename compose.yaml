@@ -1,0 +1,21 @@
+# Both services in containers, the way Cloud Run runs them:
+#   docker compose up --build        then open http://localhost:3000
+# Add settings (MYSQL_URL, LLM_API_KEY, ...) under api.environment. Briefs persist in the "briefs" volume.
+services:
+  api:
+    build: ./backend
+    environment:
+      BACKEND_TOKEN: local-dev-token
+    volumes:
+      - briefs:/app/data
+  web:
+    build: ./frontend
+    ports:
+      - "3000:8080"
+    environment:
+      BACKEND_URL: http://api:8000
+      BACKEND_TOKEN: local-dev-token
+    depends_on:
+      - api
+volumes:
+  briefs: {}

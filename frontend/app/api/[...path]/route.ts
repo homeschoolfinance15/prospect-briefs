@@ -1,4 +1,4 @@
-import { backendBase, backendDownMessage } from "@/lib/backend";
+import { backendBase, backendDownMessage, backendHeaders } from "@/lib/backend";
 
 /**
  * Same-origin proxy to the Python backend, so the browser only talks to this site. Only the calls the UI makes
@@ -26,7 +26,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   try {
     const upstream = await fetch(`${backendBase()}${target}`, {
       method: req.method,
-      headers: { "content-type": "application/json" },
+      headers: backendHeaders({ "content-type": "application/json" }),
       body: req.method === "POST" ? await req.text() : undefined,
       cache: "no-store",
       signal: req.signal,
