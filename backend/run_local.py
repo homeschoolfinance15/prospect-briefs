@@ -35,7 +35,7 @@ from service import analyze_existing, generate_and_save  # noqa: E402
 
 BATCH_COLUMNS = [
     "brand", "domain", "slug", "platform", "products", "median_price", "free_shipping_threshold",
-    "meta_page", "meta_active_ads", "meta_ads_parsed", "meta_new_last_30d", "meta_pct_to_amazon",
+    "meta_page", "meta_status", "meta_active_ads", "meta_ads_parsed", "meta_new_last_30d", "meta_pct_to_amazon",
     "meta_pct_to_brand_site", "meta_median_days_running", "google_ads_found", "google_ad_count",
     "google_last_shown", "data_gaps",
 ]
@@ -149,8 +149,10 @@ def batch_row(record: dict) -> dict:
         parsed = sum(m.landing_split.values())
         row.update(
             meta_page=m.page_name,
-            meta_active_ads=m.active_ads_reported if m.active_ads_reported is not None else (0 if m.outcome == "no_ads_found" else None),
-            meta_ads_parsed=m.cards_parsed,
+            meta_status={"page_found": "found", "advertiser_cards_only": "found (search cards only)", "page_no_active_ads": "found, 0 active",
+                         "no_ads_found": "not found"}.get(m.outcome, m.outcome),
+            meta_active_ads=0 if m.outcome == "page_no_active_ads" else m.active_ads_reported,
+            meta_ads_parsed=m.cards_parsed or None,
             meta_new_last_30d=m.new_last_30d,
             meta_pct_to_amazon=amazon_share(m),
             meta_pct_to_brand_site=round(100 * m.landing_split.get("brand", 0) / parsed, 1) if parsed else None,

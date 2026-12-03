@@ -32,7 +32,7 @@ from urllib.parse import quote, quote_plus, unquote, urlparse
 
 from schemas import AdActivity, GoogleAdActivity, GoogleAdvertiser, MetaAd, MetaAdActivity
 
-from .common import browser_context, registrable_domain, short_error, strip_www
+from .common import browser_context, make_http_client, registrable_domain, short_error, strip_www
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +81,11 @@ async def collect_ad_activity(brand_name: str, domain: str, *, timeout_s: float 
     out = AdActivity()
     brand = (brand_name or "").strip()
     root = registrable_domain(strip_www(domain or ""))
+    final = await _resolve_root(root)
+    if final and final != root:
+        out.meta.redirected_from = root
+        out.meta.notes.append(f"{root} redirects to {final}; searched and matched ads by {final}.")
+        root = final
     try:
         await asyncio.wait_for(_run(out, brand, root), timeout=timeout_s)
     except TimeoutError:
@@ -95,6 +100,19 @@ async def collect_ad_activity(brand_name: str, domain: str, *, timeout_s: float 
     out.data_gaps = [*out.meta.data_gaps, *out.google.data_gaps, *out.data_gaps]
     out.duration_s = round(time.monotonic() - t0, 2)
     return out
+
+
+async def _resolve_root(root: str) -> str | None:
+    """Registrable domain the site ends up on after redirects (tryfi.com -> fitracking.com), or None."""
+    if not root:
+        return None
+    try:
+        async with make_http_client(timeout_s=8.0) as client:
+            r = await client.get(f"https://{root}/")
+            host = r.url.host or ""
+        return registrable_domain(strip_www(host)) if host else None
+    except Exception:
+        return None
 
 
 async def _run(out: AdActivity, brand: str, root: str) -> None:
@@ -231,11 +249,21 @@ async def _meta(page, sig: MetaAdActivity, brand: str, root: str) -> None:
         sig.data_gaps.append("ads: no brand name or domain to search the Meta Ad Library")
         return
 
-    searches = []
+    # Tried in order until one finds a page. Short or generic names ("Fi") return thousands of unrelated ads,
+    # so the domain's first label ("fitracking") is searched too, and early when the name is short.
+    label = root.split(".")[0] if root else ""
+    short = len(re.sub(r"[^a-z0-9]", "", brand.lower())) < 4
+    searches: list[tuple[str, str]] = []
     if brand:
-        searches += [("keyword_exact_phrase", f'"{brand}"'), ("keyword_unordered", brand)]
+        searches.append(("keyword_exact_phrase", f'"{brand}"'))
+    if label and short:
+        searches.append(("keyword_unordered", label))
+    if brand:
+        searches.append(("keyword_unordered", brand))
     if root:
         searches.append(("keyword_exact_phrase", f'"{root}"'))
+    if label and not short and _norm(label) != _norm(brand):
+        searches.append(("keyword_unordered", label))
 
     best: dict | None = None
     rejected: dict[str, str] = {}
@@ -288,6 +316,8 @@ async def _meta(page, sig: MetaAdActivity, brand: str, root: str) -> None:
             sig.data_gaps.append(f"ads: used {len(fallback_cards)} matching cards from the search instead of the page view")
         return
     own = [a for a in h.ads.values() if _page_id(a) == best["id"]][:META_MAX_CARDS]
+    if own:
+        sig.page_name = page_display_name(own, brand) or sig.page_name
     sig.library_url = page_url
     if h.counts:
         sig.active_ads_reported = h.counts[0]
@@ -303,6 +333,9 @@ async def _meta(page, sig: MetaAdActivity, brand: str, root: str) -> None:
             f"used {len(fallback_cards)} advertiser-matched cards from the search"
         )
         _summarize(sig, fallback_cards, root)
+    elif sig.active_ads_reported == 0:
+        sig.outcome = "page_no_active_ads"
+        sig.notes.append(f"The Ad Library lists 0 active US ads for {best['name']} ({best['id']}).")
     else:
         sig.outcome = "no_ads_found"
         sig.data_gaps.append(f"ads: the page view for {best['name']} ({best['id']}) returned no active ad cards")
@@ -348,8 +381,8 @@ def group_pages(ads: list[dict], brand: str, root: str) -> list[dict]:
             pid,
             {
                 "id": pid,
-                "name": snap.get("page_name") or a.get("page_name") or "?",
-                "uri": snap.get("page_profile_uri"),
+                "uri": None,
+                "ads": [],
                 "cards": 0,
                 "domain_hits": 0,
                 "other_hits": 0,
@@ -357,6 +390,7 @@ def group_pages(ads: list[dict], brand: str, root: str) -> list[dict]:
             },
         )
         g["cards"] += 1
+        g["ads"].append(a)
         host = _landing_domain(snap)
         kind = _landing_kind(host, root)
         if root and kind == "brand":
@@ -367,7 +401,9 @@ def group_pages(ads: list[dict], brand: str, root: str) -> list[dict]:
                 g["other_domains"].append(registrable_domain(host))
     out = []
     for g in groups.values():
-        g["name_match"] = advertiser_matches(g["name"], brand)
+        g["name"] = page_display_name(g["ads"], brand) or "?"
+        g["uri"] = next((u for u in (_names(a)[2] for a in g["ads"]) if u), None)
+        g["name_match"] = any(advertiser_matches(n, brand) for a in g["ads"] for n in _names(a)[:2] if n)
         if not (g["name_match"] or g["domain_hits"]):
             continue
         g["confidence"] = 2 if g["domain_hits"] else (1 if g["other_hits"] < g["cards"] else 0)
@@ -381,6 +417,29 @@ def group_pages(ads: list[dict], brand: str, root: str) -> list[dict]:
         g["why"] = "; ".join(parts)
         out.append(g)
     return sorted(out, key=lambda g: (-g["confidence"], not g["name_match"], -g["domain_hits"], -g["cards"]))
+
+
+def _names(a: dict) -> tuple[str | None, str | None, str | None]:
+    """(page name on the ad record, page name on the creative, page profile URL). They differ on partnership
+    ads, where the creative carries the creator's name."""
+    snap = a.get("snapshot") or {}
+    top = a.get("page_name") if isinstance(a.get("page_name"), str) else None
+    sn = snap.get("page_name") if isinstance(snap.get("page_name"), str) else None
+    uri = snap.get("page_profile_uri") if isinstance(snap.get("page_profile_uri"), str) else None
+    return top, sn, uri
+
+
+def page_display_name(ads: list[dict], brand: str) -> str | None:
+    """A page's name from its ads: a name matching the brand first, else the most common record-level name,
+    else the most common creative-level name (creative names can be a creator's on partnership ads)."""
+    tops = Counter(n for a in ads for n in [_names(a)[0]] if n)
+    snaps = Counter(n for a in ads for n in [_names(a)[1]] if n)
+    for n, _ in (tops + snaps).most_common():
+        if advertiser_matches(n, brand):
+            return n
+    if tops:
+        return tops.most_common(1)[0][0]
+    return snaps.most_common(1)[0][0] if snaps else None
 
 
 def advertiser_matches(advertiser: str | None, brand: str) -> bool:
@@ -542,11 +601,14 @@ def _summarize(sig: MetaAdActivity, ads: list[dict], root: str) -> None:
             f"Ages, formats, landing domains and offers are over the {len(parsed)} ads parsed, "
             f"of {sig.active_ads_reported} the Ad Library reports for the page."
         )
+    sig.notes.append(
+        "Start dates are the ones the Ad Library shows; relaunched, duplicated and dynamic-creative (DCO) ads count as new."
+    )
     sig.notes.append("Active ads in the US Ad Library on the collection date. The Ad Library shows no spend for these ads.")
 
 
 def _set_meta_status(sig: MetaAdActivity) -> None:
-    if sig.outcome == "page_found" and sig.cards_parsed:
+    if (sig.outcome == "page_found" and sig.cards_parsed) or sig.outcome == "page_no_active_ads":
         sig.status = "ok"
     elif sig.outcome == "advertiser_cards_only" and sig.cards_parsed:
         sig.status = "partial"
@@ -738,8 +800,10 @@ def summary_line(a: AdActivity) -> str:
         share = amazon_share(m)
         if share is not None:
             meta += f", {share:g}% link to Amazon"
+    elif m.outcome == "page_no_active_ads":
+        meta = f"Meta: 0 active ads ({m.page_name})"
     elif m.outcome == "no_ads_found":
-        meta = "Meta: 0 active ads from a matching page"
+        meta = "Meta: no page matching the brand or domain found"
     else:
         meta = f"Meta: unavailable ({m.outcome})"
     if g.status == "ok":

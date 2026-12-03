@@ -128,6 +128,7 @@ function adActivityMarkdown(record: BriefRecord): string[] {
         `Formats: ${share(m.formats, formatLabel)}`,
         `Offer terms in copy: ${Object.entries(m.offers).map(([k, v]) => `${k} ${v}`).join(", ") || "none found"}`,
         ...(m.other_matching_pages.length ? [`Other pages matching the name or domain (not counted): ${m.other_matching_pages.join(", ")}`] : []),
+        ...m.notes.filter((x) => !x.startsWith("Active ads in the US") && !x.startsWith("Ages, formats")),
       ]),
     );
     if (m.longest_running.length) {

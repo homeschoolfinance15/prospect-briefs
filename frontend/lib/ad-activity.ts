@@ -25,12 +25,33 @@ export function formatLabel(f: string): string {
   return FORMAT_LABEL[f] ?? f.charAt(0) + f.slice(1).toLowerCase().replace(/_/g, " ");
 }
 
-/** Active Meta ads: the Ad Library's own count for the page, 0 when no matching page has ads, else null. */
+/** Active Meta ads: the Ad Library's own count for the matched page. 0 only when the matched page was loaded and
+ * had no active ads; null when no page was found (unknown, not zero) or the lookup failed. */
 export function metaActive(m: MetaAdActivity): number | null {
-  if (m.outcome === "no_ads_found") return 0;
+  if (m.outcome === "page_no_active_ads") return 0;
+  if (m.outcome !== "page_found" && m.outcome !== "advertiser_cards_only") return null;
   if (m.active_ads_reported !== null) return m.active_ads_reported;
   return m.cards_parsed || null;
 }
+
+/** Short status for tables and CSV. */
+export function metaStatus(m: MetaAdActivity): string {
+  switch (m.outcome) {
+    case "page_found":
+      return "found";
+    case "advertiser_cards_only":
+      return "found (search cards only)";
+    case "page_no_active_ads":
+      return "found, 0 active";
+    case "no_ads_found":
+      return "not found";
+    default:
+      return m.outcome.replace(/_/g, " ");
+  }
+}
+
+export const NEW_ADS_CAVEAT =
+  "Start dates are the ones the Ad Library shows; relaunched, duplicated and dynamic-creative (DCO) ads count as new.";
 
 export function landingPct(m: MetaAdActivity, kind: string): number | null {
   const n = Object.values(m.landing_split).reduce((a, b) => a + b, 0);
@@ -86,8 +107,12 @@ export function adFacts(raw: RawSignals): string[] {
     const amz = landingPct(m, "amazon");
     if (amz !== null) parts.push(`${amz}% link to Amazon`);
     out.push(parts.join("; ") + ".");
+  } else if (m.outcome === "page_no_active_ads") {
+    out.push(`0 active Meta ads on page "${m.page_name}" (the Ad Library lists none).`);
   } else if (m.outcome === "no_ads_found") {
-    out.push("0 active Meta ads found from a page matching the brand name or domain.");
+    const domain = g.domain ?? raw.resolved_domain ?? raw.input_domain;
+    const searches = m.searches.length ? ` (searches: ${m.searches.join("; ")})` : "";
+    out.push(`No active US Meta ads found for a page matching "${raw.brand_name}" or ${domain}${searches}.`);
   } else {
     out.push(`Meta Ad Library: no data (${m.outcome.replace(/_/g, " ")}).`);
   }
@@ -121,12 +146,23 @@ export function adFacts(raw: RawSignals): string[] {
 /** Batch / CSV cells. */
 export function adCells(raw: RawSignals | undefined) {
   const a = raw?.ad_activity ?? null;
-  if (!a) return { has: false, metaActive: null, metaNew30: null, metaParsed: null, metaAmazonPct: null, google: null as boolean | null, googleText: null as string | null };
+  if (!a)
+    return {
+      has: false,
+      metaStatus: null as string | null,
+      metaActive: null,
+      metaNew30: null,
+      metaParsed: null,
+      metaAmazonPct: null,
+      google: null as boolean | null,
+      googleText: null as string | null,
+    };
   return {
     has: true,
+    metaStatus: metaStatus(a.meta) as string | null,
     metaActive: metaActive(a.meta),
     metaNew30: a.meta.new_last_30d,
-    metaParsed: a.meta.cards_parsed,
+    metaParsed: a.meta.cards_parsed || null,
     metaAmazonPct: landingPct(a.meta, "amazon"),
     google: googleFound(a),
     googleText: a.google.status === "ok" ? googleTotal(a.google) : null,

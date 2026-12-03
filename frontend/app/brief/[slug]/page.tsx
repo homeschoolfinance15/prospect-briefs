@@ -7,7 +7,7 @@ import type { SiteInputs } from "@/lib/roas";
 import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
 import { getBrief } from "@/lib/briefs";
 import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
-import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActive } from "@/lib/ad-activity";
+import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActive, NEW_ADS_CAVEAT } from "@/lib/ad-activity";
 import { briefToMarkdown } from "@/lib/markdown";
 import { hasBrief, vendorsOf, type AdActivity, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
 
@@ -447,8 +447,14 @@ function MetaAdsCard({ a }: { a: AdActivity }) {
     <Card className="min-w-0 p-5">
       <CardHead title="Meta Ad Library" href={m.library_url} linkText="Open in Ad Library" />
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-4xl font-semibold tabular-nums tracking-tight">{active === null ? "—" : active.toLocaleString("en-US")}</span>
-        <span className="text-sm text-muted">active ads{m.active_ads_reported_text ? ` (Ad Library: "${m.active_ads_reported_text}")` : ""}</span>
+        {m.outcome === "no_ads_found" ? (
+          <span className="text-2xl font-semibold tracking-tight text-muted">Page not found</span>
+        ) : (
+          <>
+            <span className="text-4xl font-semibold tabular-nums tracking-tight">{active === null ? "—" : active.toLocaleString("en-US")}</span>
+            <span className="text-sm text-muted">active ads{m.active_ads_reported_text ? ` (Ad Library: "${m.active_ads_reported_text}")` : ""}</span>
+          </>
+        )}
       </div>
       {m.page_name ? (
         <p className="mt-1 text-sm text-muted">
@@ -475,6 +481,7 @@ function MetaAdsCard({ a }: { a: AdActivity }) {
             <MiniRow label="Started in the last 30 days" value={m.new_last_30d ?? "—"} sub={`of ${m.cards_parsed} parsed`} />
             <MiniRow label="Median days running" value={m.median_days_running ?? "—"} sub={`of ${m.cards_parsed} parsed`} />
           </div>
+          <p className="mt-1 text-xs text-subtle">{NEW_ADS_CAVEAT}</p>
           <SubHead>Days running</SubHead>
           <Bars
             rows={[
@@ -510,13 +517,15 @@ function MetaAdsCard({ a }: { a: AdActivity }) {
         </>
       ) : (
         <p className="mt-3 text-sm text-muted">
-          {m.outcome === "no_ads_found"
+          {m.outcome === "page_no_active_ads"
+            ? "The Ad Library lists 0 active US ads for this page."
+            : m.outcome === "no_ads_found"
             ? "No page whose name matches the brand, or whose ads link to its domain, has active US ads."
             : (m.data_gaps[0]?.replace(/^ads: /, "") ?? "No data.")}
         </p>
       )}
       {m.searches.length ? <p className="mt-4 border-t border-line pt-2 text-xs text-subtle">Searches: {m.searches.join(" · ")}</p> : null}
-      {m.notes.map((n) => (
+      {m.notes.filter((n) => n !== NEW_ADS_CAVEAT).map((n) => (
         <p key={n} className="mt-1 text-xs break-words text-subtle">
           {n}
         </p>

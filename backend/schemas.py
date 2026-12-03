@@ -198,7 +198,12 @@ class MetaAd(BaseModel):
 
 class MetaAdActivity(BaseModel):
     status: CollectorStatus = "unavailable"
-    outcome: Literal["page_found", "advertiser_cards_only", "no_ads_found", "blocked", "error", "not_run"] = "not_run"
+    # no_ads_found: no page matching the brand was found (unknown, not zero); page_no_active_ads: the matched page
+    # was loaded and had 0 active ads (a real zero).
+    outcome: Literal[
+        "page_found", "advertiser_cards_only", "no_ads_found", "page_no_active_ads", "blocked", "error", "not_run"
+    ] = "not_run"
+    redirected_from: str | None = Field(default=None, description="Input domain when it redirects to another site.")
     page_id: str | None = None
     page_name: str | None = None
     page_url: str | None = None

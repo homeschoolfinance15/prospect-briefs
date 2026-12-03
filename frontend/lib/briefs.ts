@@ -106,7 +106,7 @@ function errMsg(e: unknown): string {
 }
 
 function metaSummary(outcome: string | null | undefined, reported: number | null | undefined, parsed: number | null | undefined): number | null {
-  if (outcome === "no_ads_found") return 0;
+  if (outcome === "page_no_active_ads") return 0;
   if (outcome === "page_found" || outcome === "advertiser_cards_only") return reported ?? parsed ?? null;
   return null;
 }
@@ -139,6 +139,7 @@ export function summarize(r: BriefRecord): BriefSummary {
     amazon_signal_count: raw.amazon?.signal_count ?? null,
     collector: raw.collector ?? null,
     meta_active_ads: metaSummary(raw.ad_activity?.meta.outcome, raw.ad_activity?.meta.active_ads_reported, raw.ad_activity?.meta.cards_parsed),
+    meta_outcome: raw.ad_activity?.meta.outcome ?? null,
     google_ads: googleSummary(raw.ad_activity?.google.status, raw.ad_activity?.google.ad_count_text, raw.ad_activity?.google.ad_count_max),
     has_brief: fit !== null,
   };
@@ -176,6 +177,7 @@ export async function listBriefs(): Promise<ListResult> {
             amazon_signal_count: parseJsonish<number>(r.amazon_signal_count),
             collector: str(r.collector),
             meta_active_ads: metaSummary(str(r.meta_outcome), parseJsonish<number>(r.meta_reported), parseJsonish<number>(r.meta_parsed)),
+            meta_outcome: str(r.meta_outcome),
             google_ads: googleSummary(str(r.google_status), str(r.google_text), parseJsonish<number>(r.google_max)),
             has_brief: typeof fit === "number",
           };

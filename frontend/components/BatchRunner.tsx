@@ -118,7 +118,7 @@ function AdTds({ raw }: { raw: RawSignals | undefined }) {
   return (
     <>
       <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
-        {a.metaActive === null ? "—" : a.metaActive.toLocaleString()}
+        {a.metaActive !== null ? a.metaActive.toLocaleString() : a.metaStatus === "not found" ? <span className="text-xs text-subtle">not found</span> : "—"}
       </td>
       <td className="px-3 py-2.5 text-right tabular-nums" title={title}>
         {a.metaNew30 === null ? "—" : (
@@ -231,7 +231,7 @@ export default function BatchRunner() {
   function exportCsv() {
     const header = [
       "brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals",
-      "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
+      "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_status", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
       "meta_pct_ads_to_amazon", "google_ads_found", "google_ad_count", "ad_activity_collected_at", "fit_score", "data_gaps", "status", "brief_url",
     ];
     const esc = (v: unknown) => {
@@ -245,7 +245,7 @@ export default function BatchRunner() {
         [
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
           c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "",
-          c.ads.metaActive, c.ads.metaNew30, c.ads.metaParsed, c.ads.metaAmazonPct, c.ads.google === null ? "" : c.ads.google ? "yes" : "no", c.ads.googleText,
+          c.ads.metaStatus, c.ads.metaActive, c.ads.metaNew30, c.ads.metaParsed, c.ads.metaAmazonPct, c.ads.google === null ? "" : c.ads.google ? "yes" : "no", c.ads.googleText,
           r.raw?.ad_activity?.collected_at ?? "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
           r.slug ? `${location.origin}/brief/${r.slug}` : "",
         ].map(esc).join(","),

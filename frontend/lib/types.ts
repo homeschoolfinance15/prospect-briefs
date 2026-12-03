@@ -183,7 +183,9 @@ export interface MetaAd {
 
 export interface MetaAdActivity {
   status: CollectorStatus;
-  outcome: "page_found" | "advertiser_cards_only" | "no_ads_found" | "blocked" | "error" | "not_run";
+  /** no_ads_found = no matching page found (unknown, not zero); page_no_active_ads = matched page has 0 active ads. */
+  outcome: "page_found" | "advertiser_cards_only" | "no_ads_found" | "page_no_active_ads" | "blocked" | "error" | "not_run";
+  redirected_from?: string | null;
   page_id: string | null;
   page_name: string | null;
   page_url: string | null;
@@ -305,6 +307,7 @@ export interface BriefSummary {
   collector: string | null;
   /** Deep-scan ad activity (null when the brief has none). */
   meta_active_ads?: number | null;
+  meta_outcome?: string | null;
   google_ads?: string | null;
   has_brief: boolean;
 }
