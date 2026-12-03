@@ -9,7 +9,7 @@ const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const metadata: Metadata = {
   title: "Prospect Briefs",
-  description: "Pre-call research on e-commerce brands: margin signals and measurement stack from public data.",
+  description: "Pre-call research on e-commerce brands: catalog numbers, ad-platform tags, Amazon signals and vendors from public data.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -20,15 +20,25 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
             <Link href="/" className="flex items-center gap-2.5">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fg text-sm font-bold text-bg">L</span>
-              <span className="text-[15px] font-semibold tracking-tight">Prospect Briefs</span>
+              <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">Prospect Briefs</span>
             </Link>
-            <LlmSettingsButton />
+            <nav className="flex items-center gap-1">
+              <Link href="/" className="rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-sunken hover:text-fg">
+                Briefs
+              </Link>
+              <Link href="/batch" className="rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-sunken hover:text-fg">
+                Batch
+              </Link>
+              <span className="ml-1">
+                <LlmSettingsButton />
+              </span>
+            </nav>
           </div>
         </header>
         <main className="mx-auto max-w-5xl px-4 py-10">{children}</main>
         <footer className="mx-auto max-w-5xl px-4 pb-10 text-xs text-subtle">
-          Built from public data only: the brand&apos;s storefront and catalog. Every claim is tagged as a fact, math
-          or a hypothesis, and anything that couldn&apos;t be collected is listed instead of guessed.
+          Built from public data only: the brand&apos;s own storefront, catalog and tag containers. Collected sections state
+          what was found; AI claims are tagged as fact, math or hypothesis; anything not collected is listed as a gap.
         </footer>
       </body>
     </html>

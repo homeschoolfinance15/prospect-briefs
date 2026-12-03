@@ -107,5 +107,3 @@ export function llmPayload(s: LlmSettings): { api_key: string; base_url: string;
   return { api_key: s.apiKey.trim(), base_url: s.baseUrl.trim(), model: s.model.trim() };
 }
 
-/** Same-origin proxy to the collector (see app/api/collector/[...path]/route.ts). */
-export const COLLECTOR = "/api/collector";

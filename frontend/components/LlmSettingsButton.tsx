@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  COLLECTOR,
   PROVIDERS,
   clearLlmSettings,
   llmPayload,
@@ -52,7 +51,7 @@ export default function LlmSettingsButton() {
     if (!llm) return setCheck({ state: "error", message: "Enter an API key first." });
     setCheck({ state: "checking" });
     try {
-      const res = await fetch(`${COLLECTOR}/api/llm/check`, {
+      const res = await fetch(`/api/llm/check`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ llm }),
@@ -70,7 +69,7 @@ export default function LlmSettingsButton() {
             : `Key works. ${data.models.length} models available.`,
       });
     } catch {
-      setCheck({ state: "error", message: "The collector isn't reachable right now." });
+      setCheck({ state: "error", message: "Couldn't reach the key-check endpoint." });
     }
   }
 
@@ -86,7 +85,7 @@ export default function LlmSettingsButton() {
       <button
         type="button"
         onClick={open}
-        className="flex items-center gap-2 rounded-lg border border-line px-2 py-1 text-sm text-fg hover:bg-sunken"
+        className="flex items-center gap-2 rounded-lg border border-line px-2 py-1 text-sm text-fg hover:bg-sunken max-w-[9.5rem] truncate sm:max-w-none"
       >
         <span className={`h-1.5 w-1.5 rounded-full ${hasKey ? "bg-good" : "bg-line-strong"}`} />
         {hasKey ? `AI: ${settings.model}` : "Add AI key"}

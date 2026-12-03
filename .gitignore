@@ -28,3 +28,6 @@ next-env.d.ts
 # Written by `next dev` for coding agents
 frontend/AGENTS.md
 frontend/CLAUDE.md
+
+# Local brief store (frontend dev)
+frontend/.data/

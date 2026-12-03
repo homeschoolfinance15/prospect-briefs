@@ -46,6 +46,28 @@ export function briefToMarkdown(record: BriefRecord): string {
     ]),
   );
 
+  if (raw.ad_channels) {
+    out.push(`\n## Ad channels`);
+    out.push(raw.ad_channels.length ? `Tracking tags found for: ${raw.ad_channels.map((c) => c.channel).join(", ")}.` : "No ad-platform tags found.");
+    for (const c of raw.ad_channels) out.push(`- **${c.channel}**: ${c.evidence.slice(0, 3).join("; ")}`);
+  }
+  if (raw.amazon) {
+    const a = raw.amazon;
+    out.push(`\n## Amazon signals (${a.signal_count})`);
+    const rows: [string, string[]][] = [
+      ["Amazon ad tags", a.ad_tags],
+      ["Amazon Attribution links", a.attribution_links],
+      ["Buy with Prime", a.buy_with_prime],
+      ["Links to Amazon", a.store_links],
+      ["ASINs", a.asins],
+      ["Amazon text", a.text_mentions],
+      ["Where-to-buy widgets", a.where_to_buy],
+    ];
+    const found = rows.filter(([, v]) => v.length);
+    out.push(found.length ? found.map(([k, v]) => `- ${k}: ${v.slice(0, 5).join(", ")}`).join("\n") : "- None found on the brand's own pages.");
+    out.push("- amazon.com itself was not checked.");
+  }
+
   if (b) {
     out.push(`\n## Profit signals\n${list(b.unit_economics_and_margin_signals)}`);
     out.push(`\n## Call prep\n${b.discovery_questions_for_founders.map((q, i) => `${i + 1}. ${q}`).join("\n")}`);

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button } from "@/components/ui";
-import { COLLECTOR, llmPayload, useLlmSettings } from "@/lib/llm-settings";
+import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 
 /** "Copy Brief as Markdown" (markdown is built on the server and passed in). */
 export function CopyMarkdownButton({ markdown }: { markdown: string }) {
@@ -44,7 +44,7 @@ export function AnalyzeButton({ slug, label = "Generate AI verdict", compact = f
     setError(null);
     setState("running");
     try {
-      const res = await fetch(`${COLLECTOR}/api/briefs/${encodeURIComponent(slug)}/analyze`, {
+      const res = await fetch(`/api/briefs/${encodeURIComponent(slug)}/analyze`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ llm: llmPayload(settings) }),
@@ -56,7 +56,7 @@ export function AnalyzeButton({ slug, label = "Generate AI verdict", compact = f
     } catch (e) {
       setState("error");
       setError(
-        e instanceof TypeError ? "The collector isn't reachable right now." : e instanceof Error ? e.message : String(e),
+        e instanceof TypeError ? "Network error; try again." : e instanceof Error ? e.message : String(e),
       );
     }
   }

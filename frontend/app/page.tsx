@@ -10,14 +10,14 @@ export const dynamic = "force-dynamic";
 const STEPS = [
   {
     title: "Catalog & pricing",
-    body: "Products, price points, discount depth, subscriptions and launch pace, read from the public catalog.",
+    body: "Product count, price points, share on sale, subscriptions and launch pace, from the store's public catalog.",
   },
   {
-    title: "Tracking audit",
-    body: "A headless browser visits the homepage and a product page and records every vendor contacted, every Meta pixel event and first-party tracking endpoints.",
+    title: "Tags, Amazon & vendors",
+    body: "Ad-platform tags, Amazon signals and every vendor in the page HTML, Shopify's pixel config and the GTM container.",
   },
   {
-    title: "AI brief (optional)",
+    title: "AI verdict (optional)",
     body: "With a free Gemini key: a fit score for Laurence, every vendor named, and questions for the first call.",
   },
 ];
@@ -31,8 +31,13 @@ export default async function Home() {
         <div className="max-w-2xl space-y-3">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Know the brand before the first call.</h1>
           <p className="text-lg leading-relaxed text-muted">
-            Enter an e-commerce brand. In about 30 seconds you get its catalog and pricing numbers and every marketing
-            and measurement vendor its storefront contacts, with an optional AI verdict on fit for Laurence.
+            Enter an e-commerce site. In a few seconds you get its catalog and pricing numbers, the ad platforms it has
+            tracking tags for, its Amazon signals and every marketing vendor its storefront references, with an
+            optional AI verdict on fit for Laurence. Got a list?{" "}
+            <Link href="/batch" className="font-medium text-accent hover:underline">
+              Scan up to 25 at once
+            </Link>
+            .
           </p>
         </div>
         <GenerateForm />
@@ -55,21 +60,17 @@ export default async function Home() {
             Saved briefs <span className="font-normal text-subtle">{briefs.length}</span>
           </h2>
           <span className="text-xs text-subtle">
-            {source === "mysql" ? "from MySQL" : source === "backend" ? "from local backend" : ""}
+            {source === "mysql" ? "MySQL" : source === "ephemeral_json" ? "temporary storage" : "local storage"}
           </span>
         </div>
-
         {error ? <Notice tone="bad">{error}</Notice> : null}
-        {source === "none" ? (
-          <Notice>
-            No data source configured. Set <code className="font-mono text-xs">MYSQL_URL</code> to read saved briefs from
-            MySQL, or <code className="font-mono text-xs">BACKEND_URL</code> to read them through the collector.
+        {source === "ephemeral_json" ? (
+          <Notice tone="warn">
+            No database is configured (<code className="font-mono text-xs">MYSQL_URL</code>), so saved briefs live in this
+            server instance&apos;s temporary storage and can disappear.
           </Notice>
         ) : null}
-        {!error && source !== "none" && briefs.length === 0 ? (
-          <Notice>No briefs yet. Generate one above.</Notice>
-        ) : null}
-
+        {!error && briefs.length === 0 ? <Notice>No briefs yet. Create one above.</Notice> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {briefs.map((b) => (
             <BriefCard key={b.slug} b={b} />
@@ -87,7 +88,7 @@ function BriefCard({ b }: { b: BriefSummary }) {
     products !== null && products !== undefined ? `${b.sku_count === null ? "~" : ""}${num(products)} products` : null,
     b.vendor_count !== null && b.vendor_count !== undefined ? `${b.vendor_count} vendors` : null,
   ].filter(Boolean);
-  const attribution = b.attribution_stack.map((t) => (t.startsWith("First-party") ? "first-party tracking endpoint" : t));
+  const amazon = b.amazon_signal_count;
   return (
     <Link href={`/brief/${b.slug}`} className="group block">
       <Card className="h-full p-5 transition group-hover:border-line-strong group-hover:shadow-sm">
@@ -99,9 +100,16 @@ function BriefCard({ b }: { b: BriefSummary }) {
           <FitBadge score={b.has_brief ? b.fit_score : null} />
         </div>
         <p className="mt-4 text-sm text-muted">{facts.join(" · ") || "—"}</p>
-        <p className="mt-1 text-sm text-muted">
-          {attribution.length ? `Tracking: ${attribution.join(", ")}` : "Attribution tools: not observed"}
+        <p className="mt-1 truncate text-sm text-muted" title={b.ad_channels.join(", ")}>
+          {b.collector === "http-v1"
+            ? b.ad_channels.length
+              ? `Tags: ${b.ad_channels.join(", ")}`
+              : "No ad-platform tags found"
+            : "Browser scan (no channel data)"}
         </p>
+        {amazon !== null && amazon !== undefined ? (
+          <p className="mt-1 text-sm text-muted">Amazon signals: {amazon}</p>
+        ) : null}
         <div className="mt-4 flex items-center justify-between text-xs text-subtle">
           <span>{b.maturity_stage?.replace(/^Stage \d: /, "") ?? ""}</span>
           <span>{longDate(b.updated_at)}</span>

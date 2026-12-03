@@ -1,103 +1,120 @@
 # Prospect Briefs
 
-Pre-call research on e-commerce brands, built for **Laurence (YC W26)**, which bids ads on expected
-profit per click instead of ROAS.
+Pre-call research on e-commerce brands, built for **Laurence (YC W26)**, which bids ads on expected profit
+per click instead of ROAS (Amazon Sponsored Ads and DSP live, Meta in beta, Google next).
 
-Enter a brand and its website. In about 30 seconds you get:
+Enter a website, or paste a list of up to 25. In about 1–6 seconds per site you get:
 
-- **Profit signals** from the public catalog: product count, price points, discount depth, free-shipping
-  threshold vs. median price, subscriptions and bundles, and launch pace.
-- **Tracking & measurement**: every marketing and measurement vendor the storefront contacts (found by
-  visiting it in a headless browser), each Meta pixel event with its pixel and event IDs, first-party
-  tracking endpoints, and attribution tools.
-- **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and
-  categorized, and call prep with discovery questions, likely objections and back-of-envelope math.
+- **Amazon & ad channels:** Amazon ad tags and Amazon Ads pixel IDs, Buy with Prime, links to Amazon and the
+  ASINs in them, Amazon text, where-to-buy widgets. Also "tracking tags found for" each ad platform (Amazon Ads,
+  Meta, Google Ads, TikTok, Snap, Pinterest, Reddit, Microsoft, X, LinkedIn, The Trade Desk, AppLovin, Criteo…),
+  with the evidence for each.
+- **Profit signals** from the public catalog: product count, price points, share of variants on sale and
+  markdown depth, free-shipping threshold vs. median price, subscriptions and bundles, launch pace.
+- **Tracking & measurement:** every Meta pixel ID and where it's configured (theme code, Shopify pixel config,
+  GTM). Each Google Tag Manager container decoded into tag types and IDs. Shopify app and custom pixels. Every
+  vendor referenced, labeled by where it was found.
+- **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and categorized,
+  and call prep with discovery questions, likely objections and back-of-envelope math.
 
-The collected sections state only what was observed (counts, IDs, URLs), never causes. Every AI claim is
-tagged as an **observed fact**, **derived math** or a **hypothesis**. Anything that couldn't be collected
-is listed as a data gap instead of guessed.
+Collected sections state only what was found (counts, IDs, URLs, arithmetic), never causes. AI claims are
+tagged **fact**, **math** or **hypothesis**. Anything that couldn't be collected is listed as a data gap.
 
 ![A brief](docs/brief.png)
 
+**Batch mode** (`/batch`): paste brands, scan them side by side, sort by Amazon signals / ad channels / catalog
+size, export CSV, save all.
+
+![Batch mode](docs/batch.png)
+
 ## How it works
 
+Everything runs inside the Next.js app on Vercel: plain HTTP, no headless browser, no Python server.
+
 ```
-frontend/   Next.js 16 + Tailwind 4: the site; proxies /api/collector/* to the collector
-backend/    FastAPI collector (Python 3.12, Playwright, Docker)
-  collector/catalog.py     products.json → sitemap + JSON-LD → headless browser (falls back tier by tier)
-  collector/storefront.py  visits homepage + one product page; records every request; vendor list,
-                           Meta pixel events, first-party tracking endpoints, free-shipping threshold
-  collector/pipeline.py    runs both with timeouts; a failing source becomes a data gap, never a crash
-  analyzer.py              AI brief via any OpenAI-compatible API (Gemini by default)
-  db.py                    MySQL (TiDB / Aiven) or a local JSON store
-render.yaml                one-click Render deployment (site + collector)
+frontend/
+  app/api/briefs/generate    scan + optional AI + save, streamed as NDJSON progress
+  app/api/scan · analyze · briefs/save · briefs/[slug]/analyze · llm/check · health
+  app/batch                  batch mode (scans run 3 at a time, one function call each)
+  lib/collect/
+    catalog.ts         products.json (+ meta.json), else sitemap + JSON-LD on up to 8 product pages
+    html.ts            homepage + one product page: scripts, iframes, preloads, noscript pixels, inline-script URLs
+    shopify-pixels.ts  Shopify's webPixelsConfigList: app pixels with their configuration, custom pixel names
+    gtm.ts             fetches gtm.js for each GTM ID and decodes its tags (type counts, IDs, URLs in custom HTML)
+    tags.ts            tag IDs: fbq init, ttq.load, snaptr, pintrk, rdt, twq, UET, LinkedIn, GTM-/G-/AW-/GT-, Amazon
+    amazon.ts          Amazon signals on the brand's own pages (amazon.com is never fetched)
+    channels.ts        ad-platform tag signatures → "tracking tags found for"
+    pipeline.ts        orchestration: timeouts, data gaps, vendor grouping, derived math
+  lib/analyze.ts       AI brief via any OpenAI-compatible API (Gemini by default)
+  lib/briefs.ts        storage: MySQL (MYSQL_URL) or local JSON files
+backend/               optional local "deep scan" with a real browser (see below)
 ```
 
-- Free, public data only: the brand's own storefront and catalog. No paid scraping or search APIs.
-- Vendors are captured, not pre-classified: scripts, XHR, beacons, image pixels and iframes are grouped
-  by vendor, including vendors behind the brand's own subdomain and Shopify app extensions. The AI names
-  them.
-- A tool missing from a crawl is "not observed", not "not used": server-side, checkout and
-  consent-gated tags are invisible to a browser.
+Extra places tags are found: config files referenced by Shopify app pixels (e.g. Elevar's config holds the GTM
+ID) and, on headless Next.js sites, the first-party app bundles. Every fetch has a timeout (8 s), redirects are
+re-checked hop by hop, and user input can't make the server fetch private or local addresses.
+
+### Measured (Dec 2026, from a residential connection)
+
+| Site | Scan | Vendors (HTTP / browser) | Meta pixel | GTM decoded | Ad channels tagged | Amazon signals |
+|---|---|---|---|---|---|---|
+| magicspoon.com | 1.2 s | 42 / 82 | 2116…4323 (Shopify pixel config, GTM) | GTM-NQ4J4SH: 144 tags | 9 | 0 |
+| graza.co | 0.8 s | 25 / 50 | 5490…1290 (GTM) | GTM-TXPWZKL: 48 tags | 5 | 0 |
+| eufy.com | 3.8 s | 34 / – | – | 2 containers | 6 | 2 (ad tags, ASIN links) |
+| gymshark.com | 6.3 s | 3 / 13 | – | – | 0 | 0 |
+| burrow.com | 1.6 s | 12 / 40 | – | – | 0 | 0 |
+| bugknit.com | 0.4 s | 0 / 0 | – | – | 0 | 0 |
+| drinkspylt.com | 0.7 s | store closed (HTTP 404), recorded as gaps | | | | |
+
+HTML-only scanning sees fewer vendors than a browser: tags injected at runtime by JavaScript (most of
+Gymshark's, Burrow's) are invisible to it. GTM and Shopify pixel config recover most ad-platform tags on Shopify
+theme stores.
 
 ## Run locally
 
 ```bash
-# Collector (Python 3.12)
-cd backend
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/playwright install chromium          # add --with-deps on Debian/Ubuntu
-.venv/bin/uvicorn main:app --port 8000 --loop asyncio
-
-# Site (Node 20.9+), in another terminal
 cd frontend
 npm install
-npm run dev                                     # http://localhost:3000
+npm run dev            # http://localhost:3000
 ```
 
-No configuration needed: the site talks to the collector on `127.0.0.1:8000`, and briefs are saved as JSON
-in `backend/data/briefs/`. For the AI verdict, click **Add AI key** in the header and paste a free
-[Gemini key](https://aistudio.google.com/apikey). It stays in your browser and is sent only with a request.
+No configuration needed: briefs are saved as JSON in `frontend/.data/briefs/`. For the AI verdict, click
+**Add AI key** and paste a free [Gemini key](https://aistudio.google.com/apikey). It stays in your browser and
+is sent only with a request.
 
-There's also a CLI: `cd backend && .venv/bin/python run_local.py --brand "Graza" --domain graza.co`.
+## Deploy on Vercel
 
-## Deploy on Render
+1. Import the repo in Vercel and set **Root Directory** to `frontend`.
+2. Environment variables:
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/homeschoolfinance15/prospect-briefs)
+| Variable | |
+|---|---|
+| `MYSQL_URL` | Recommended. A free [TiDB Cloud](https://tidbcloud.com) / Aiven MySQL URL, e.g. `mysql://USER:PASS@gateway01.us-east-1.prod.aws.tidbcloud.com:4000/briefs?ssl=true`. The table is created on first use. Without it, saved briefs live in the function's temporary storage and disappear. |
+| `LLM_API_KEY` | Optional. A server-side Gemini key so visitors get AI verdicts without pasting their own. `LLM_BASE_URL` / `LLM_MODEL` switch to Groq, OpenAI or another OpenAI-compatible API. |
+| `MYSQL_SSL_CA` | Optional CA certificate (PEM contents) for providers whose cert isn't in Node's trust store. |
 
-The Blueprint (`render.yaml`) creates two services:
+API routes use the Node.js runtime with a 60 s limit. Scans take seconds; the AI step takes 10–40 s.
 
-| Service | What | Plan |
-|---|---|---|
-| `prospect-briefs` | the site (share this URL) | free |
-| `prospect-briefs-api` | the collector (Docker, headless Chromium) | `1c-2g` (1 CPU / 2 GB) |
+Some sites refuse requests from cloud IP ranges. That shows up as a data gap (e.g. "products.json not readable
+(HTTP 403)"), not an error.
 
-During setup Render asks for optional values:
+## Optional: browser deep scan (local)
 
-- `LLM_API_KEY` (collector): a Gemini key, so visitors get AI verdicts without their own key.
-- `MYSQL_URL` (both): a free [TiDB Cloud](https://tidbcloud.com) / Aiven MySQL URL, so briefs survive
-  redeploys. Without it they live on the collector's ephemeral disk. Use `?ssl=true` for TiDB.
+`backend/` is the earlier FastAPI + Playwright collector. It visits the store in headless Chromium and records
+actual firing: PageView counts and event IDs per pixel, and every vendor including JavaScript-injected ones. Run
+it locally or in Docker (it needs ~750 MB RAM) and point it at the same `MYSQL_URL` so its briefs appear on the site:
 
-The site reaches the collector over Render's private network (wired automatically by the Blueprint), so
-visitors only ever load one URL.
+```bash
+cd backend
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/playwright install chromium
+MYSQL_URL=... .venv/bin/python run_local.py --brand "Graza" --domain graza.co
+```
 
-**Why the collector needs 2 GB.** Browsing a marketing-heavy storefront (80+ vendors) is memory-hungry.
-With the low-memory browser profile (images stubbed, video/fonts blocked, single renderer, lite V8,
-per-page request cap), a full Magic Spoon crawl peaks at **~740 MiB** in a container, down from ~1,070 MiB,
-with the same vendor count. Inside a 512 MB limit (Render free / `0.5c-512mb`) Chromium is OOM-killed a
-few seconds into the page. The API survives and saves partial results (in tests 64 of 82 and 45 of 50
-vendors, no page text, no product-page visit). Free
-instances also can't receive private-network traffic. To try it on the free plan anyway, set the collector
-plan to `free` and set `BACKEND_URL` on the site to the collector's public URL.
+## Limits
 
-## API
-
-| Method | Path | |
-|---|---|---|
-| GET | `/health` | storage mode, server-side AI key present |
-| GET | `/api/briefs` · `/api/briefs/{slug}` | saved briefs |
-| POST | `/api/briefs/generate` · `/api/briefs/generate/stream` | `{brand_name, domain, llm?, run_analysis?}`; stream = NDJSON progress |
-| POST | `/api/briefs/{slug}/analyze` | (re)write the AI verdict from saved data |
-| POST | `/api/llm/check` | validate an AI key, list models |
-
-The site exposes these through `/api/collector/*` (read and generate only).
+- Only the brand's own pages, Shopify's pixel config and GTM containers are read. amazon.com is not checked, so
+  "no Amazon signals" means none on the brand's site, not that the brand isn't on Amazon.
+- No JavaScript is executed: tags loaded at runtime from other places are not observed, and nothing about
+  firing is claimed.
+- A tag says the brand measures for a platform, not that it spends there.
