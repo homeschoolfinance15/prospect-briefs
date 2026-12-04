@@ -8,13 +8,14 @@ import { Button, Card } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 
 type StepStatus = "pending" | "running" | "done" | "failed" | "skipped";
-type StepId = "catalog" | "storefront" | "ads" | "analysis" | "save";
+type StepId = "catalog" | "storefront" | "ads" | "amazon" | "analysis" | "save";
 
 const STEPS: { id: StepId; label: string }[] = [
 
   { id: "catalog", label: "Reading the catalog" },
   { id: "storefront", label: "Visiting the store" },
   { id: "ads", label: "Checking ad libraries" },
+  { id: "amazon", label: "Searching Amazon" },
   { id: "analysis", label: "Writing the AI brief" },
   { id: "save", label: "Saving" },
 ];

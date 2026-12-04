@@ -7,6 +7,7 @@ import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 import { adCells } from "@/lib/ad-activity";
+import { amazonCells, topBannerText } from "@/lib/amazon-search";
 import { stageParts } from "@/lib/format";
 import { DEFAULT_ASSUMPTIONS, describeAssumptions, explainRoas, explanationLines, type Explanation } from "@/lib/roas";
 import { hasBrief, type BriefRecord, type FounderBrief, type RawSignals } from "@/lib/types";
@@ -49,7 +50,46 @@ type SortKey =
   | "metaAds"
   | "metaNew"
   | "amazonAds"
-  | "googleAds";
+  | "googleAds"
+  | "amzOwn"
+  | "amzComp";
+
+const SORT_LABEL: Partial<Record<SortKey, string>> = {
+  brand: "brand",
+  products: "products",
+  median: "median price",
+  onSale: "% on sale",
+  freeShip: "free-shipping threshold",
+  channels: "ad channels tagged",
+  amazon: "Amazon signals",
+  amzOwn: "share of own-name sponsored slots that are theirs",
+  amzComp: "competitors on their name",
+  metaAds: "Meta active ads",
+  metaNew: "Meta ads new in 30 days",
+  amazonAds: "% of Meta ads to Amazon",
+  googleAds: "Google ads",
+  vendors: "vendors",
+  roas: "break-even ROAS",
+  stage: "martech stage",
+};
+
+const AMZ_TOOLTIP =
+  "One logged-out amazon.com search for the brand's own name (page 1). Theirs/total = sponsored slots that are the brand's own. One search at one moment; sponsored slots rotate. No spend or bids are visible.";
+
+function amazonCsv(z: RawSignals["amazon_search"]): (string | number | null)[] {
+  const c = amazonCells(z);
+  if (!z) return ["", "", "", "", "", "", ""];
+  const ok = z.outcome === "found" || z.outcome === "not_found";
+  return [
+    z.outcome,
+    c.ownText,
+    c.compText,
+    ok ? z.competitors.map((x) => `${x.name} (${x.slots})`).join("; ") : "",
+    ok ? topBannerText(z) : "",
+    ok && z.outcome === "found" && z.organic_top10_total ? `${z.organic_top10_brand}/${z.organic_top10_total}` : "",
+    z.searched_at ?? "",
+  ];
+}
 
 function roasTooltip(ex: Explanation): string {
   return `${ROAS_TOOLTIP}\n\n${explanationLines(ex).join("\n")}\n\nClick the value to expand.`;
@@ -90,6 +130,7 @@ function cells(r: Row) {
     stage: stageParts(r.brief?.martech_maturity_stage),
     gaps: raw?.data_gaps.length ?? null,
     ads: adCells(raw),
+    amz: amazonCells(raw?.amazon_search),
     roasEx:
       c?.price_median && c.price_median > 0
         ? explainRoas(
@@ -233,7 +274,8 @@ export default function BatchRunner() {
   function exportCsv() {
     const header = [
       "brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals",
-      "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_status", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
+      "amazon_search_status", "amazon_own_name_sponsored_theirs_of_total", "amazon_competitors_on_name", "amazon_competitor_names",
+      "amazon_top_banner", "amazon_organic_top10_theirs", "amazon_searched_at", "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_status", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
       "meta_pct_ads_to_amazon", "google_ads_found", "google_ad_count", "ad_activity_collected_at", "martech_stage", "data_gaps", "status", "brief_url",
     ];
     const esc = (v: unknown) => {
@@ -246,6 +288,7 @@ export default function BatchRunner() {
       lines.push(
         [
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
+          ...amazonCsv(r.raw?.amazon_search),
           c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "",
           c.ads.metaStatus, c.ads.metaActive, c.ads.metaNew30, c.ads.metaParsed, c.ads.metaAmazonPct, c.ads.google === null ? "" : c.ads.google ? "yes" : "no", c.ads.googleText,
           r.raw?.ad_activity?.collected_at ?? "", r.brief?.martech_maturity_stage ?? "", c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
@@ -293,6 +336,10 @@ export default function BatchRunner() {
           return c.ads.metaAmazonPct ?? -1;
         case "googleAds":
           return c.ads.google === null ? -1 : c.ads.google ? 1 : 0;
+        case "amzOwn":
+          return c.amz.ownSort ?? -1;
+        case "amzComp":
+          return c.amz.competitors ?? -1;
         default:
           return 0;
       }
@@ -373,7 +420,7 @@ export default function BatchRunner() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="text-sm text-muted">
               {doneCount}/{rows.length} finished · sorted by{" "}
-              {sort.key === "default" ? "Amazon signals, then ad channels, then products" : sort.key}
+              {sort.key === "default" ? "Amazon signals, then ad channels, then products" : (SORT_LABEL[sort.key] ?? sort.key)}
               {sort.key !== "default" ? (
                 <button type="button" onClick={() => setSort({ key: "default", dir: -1 })} className="ml-2 text-accent hover:underline">
                   reset
@@ -397,6 +444,8 @@ export default function BatchRunner() {
                   {th("freeShip", "Free ship at")}
                   {th("channels", "Ad channels tagged", "text-left")}
                   {th("amazon", "Amazon signals", "text-left")}
+                  {th("amzOwn", "Own-name sponsored: theirs/total ⓘ", "text-right", AMZ_TOOLTIP)}
+                  {th("amzComp", "Competitors on their name ⓘ", "text-right", AMZ_TOOLTIP)}
                   {th("metaAds", "Meta active ads ⓘ", "text-right", AD_TOOLTIP)}
                   {th("metaNew", "New in 30 days", "text-right", `${AD_TOOLTIP}\n\nAmong the Meta ads parsed (up to 100).`)}
                   {th("amazonAds", "% to Amazon", "text-right", `${AD_TOOLTIP}\n\nShare of parsed Meta ads whose link goes to Amazon.`)}
@@ -454,6 +503,19 @@ export default function BatchRunner() {
                           <span className="text-subtle">none</span>
                         )}
                       </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {c.amz.ownText === null ? null : <span className={c.amz.ownSort === null ? "text-subtle" : ""}>{c.amz.ownText}</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {c.amz.compText === null ? null : (
+                          <span
+                            className={c.amz.competitors === null ? "text-subtle" : ""}
+                            title={r.raw?.amazon_search?.competitors.map((x) => `${x.name} (${x.slots})`).join(", ") || undefined}
+                          >
+                            {c.amz.compText}
+                          </span>
+                        )}
+                      </td>
                       <AdTds raw={r.raw} />
                       <td className="px-3 py-2.5 text-xs text-muted">{r.raw ? c.attribution.join(", ") || "—" : null}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{c.vendors ?? "—"}</td>
@@ -474,7 +536,7 @@ export default function BatchRunner() {
                     </tr>,
                     openRoas === r.key && c.roasEx ? (
                       <tr key={`${r.key}-roas`} className="bg-sunken/50">
-                        <td colSpan={withAi ? 15 : 14} className="px-3 py-3">
+                        <td colSpan={withAi ? 17 : 16} className="px-3 py-3">
                           <div className="mb-1 text-xs font-semibold text-subtle">
                             Break-even ROAS for {r.brand || r.domain}, default assumptions
                           </div>

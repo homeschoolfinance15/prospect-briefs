@@ -1,5 +1,6 @@
 """Phase 1 orchestration: catalog -> storefront (with a sample product URL from the catalog) -> ad
-activity (Meta Ad Library, Google Ads Transparency Center). One browser at a time.
+activity (Meta Ad Library, Google Ads Transparency Center) -> Amazon search for the brand's name. One browser
+at a time.
 
 Every collector is additionally wrapped in a timeout + try/except here, so one failure only ever
 produces a data gap, never a crashed pipeline.
@@ -15,9 +16,11 @@ import re
 import time
 from typing import Any, Awaitable, Callable, TypeVar
 
-from schemas import AdActivity, CatalogSignals, DerivedMetrics, RawSignals, StorefrontSignals
+from schemas import AdActivity, AmazonSearch, CatalogSignals, DerivedMetrics, RawSignals, StorefrontSignals
 
 from .ads import collect_ad_activity, summary_line
+from .amazon import collect_amazon_search
+from .amazon import summary_line as amazon_summary_line
 from .catalog import collect_catalog
 from .common import env_bool, normalize_domain, registrable_domain, short_error, strip_www
 from .storefront import attribution_hints, collect_storefront
@@ -27,7 +30,7 @@ log = logging.getLogger(__name__)
 # step, status ("running" | "done" | "failed"), human-readable message
 ProgressFn = Callable[[str, str, str], Any]
 
-STEP_TIMEOUTS_S = {"catalog": 200.0, "storefront": 150.0, "ads": 180.0}
+STEP_TIMEOUTS_S = {"catalog": 200.0, "storefront": 150.0, "ads": 180.0, "amazon": 130.0}
 
 M = TypeVar("M")
 
@@ -39,6 +42,7 @@ async def collect_raw_signals(
     collection_mode: str = "local_full",
     progress: ProgressFn | None = None,
     ad_activity: bool | None = None,
+    amazon_search: bool | None = None,
 ) -> RawSignals:
     brand = (brand_name or "").strip()
     host = normalize_domain(domain)  # raises ValueError on garbage input (validated by callers)
@@ -87,6 +91,20 @@ async def collect_raw_signals(
     else:
         await emit("ads", "skipped", "Ad activity skipped")
 
+    amazon: AmazonSearch | None = None
+    if amazon_search if amazon_search is not None else env_bool("COLLECT_AMAZON", True):
+        await emit("amazon", "running", f'Amazon: searching "{brand}" on amazon.com (logged out)')
+        site_amazon = storefront.amazon if storefront.status != "unavailable" else None
+        amazon = await _guard(
+            "amazon",
+            collect_amazon_search(brand, site_amazon, domain=catalog.resolved_domain or storefront.final_domain or host),
+            STEP_TIMEOUTS_S["amazon"],
+            AmazonSearch,
+        )
+        await emit("amazon", "done" if amazon.outcome in ("found", "not_found") else "failed", amazon_summary_line(amazon))
+    else:
+        await emit("amazon", "skipped", "Amazon search skipped")
+
     raw = RawSignals(
         brand_name=brand,
         input_domain=host,
@@ -98,12 +116,16 @@ async def collect_raw_signals(
         amazon=storefront.amazon if storefront.status != "unavailable" else None,
         ad_channels=storefront.ad_channels if storefront.status != "unavailable" else None,
         ad_activity=ads,
+        amazon_search=amazon,
     )
-    raw.data_gaps = [*catalog.data_gaps, *storefront.data_gaps, *(ads.data_gaps if ads else [])]
+    raw.data_gaps = [
+        *catalog.data_gaps, *storefront.data_gaps, *(ads.data_gaps if ads else []), *(amazon.data_gaps if amazon else [])
+    ]
     raw.durations_s = {
         "catalog": catalog.duration_s or 0.0,
         "storefront": storefront.duration_s or 0.0,
         **({"ads": ads.duration_s or 0.0} if ads else {}),
+        **({"amazon": amazon.duration_s or 0.0} if amazon else {}),
         "total": round(time.monotonic() - t0, 2),
     }
     return raw

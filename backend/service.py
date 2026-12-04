@@ -50,6 +50,7 @@ async def generate_and_save(
     run_analysis: bool = True,
     progress=None,
     ad_activity: bool | None = None,
+    amazon_search: bool | None = None,
 ) -> dict[str, Any]:
     host = normalize_domain(domain)
     brand = brand_name.strip()
@@ -59,7 +60,8 @@ async def generate_and_save(
         await _emit(progress, "queue", "running", "Waiting for a free collection slot…")
     async with _generation_slots:
         raw = await collect_raw_signals(
-            brand, host, collection_mode=collection_mode, progress=progress, ad_activity=ad_activity
+            brand, host, collection_mode=collection_mode, progress=progress, ad_activity=ad_activity,
+            amazon_search=amazon_search,
         )
     brand = raw.brand_name
 

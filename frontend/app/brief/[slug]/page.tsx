@@ -7,9 +7,10 @@ import type { SiteInputs } from "@/lib/roas";
 import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
 import { getBrief } from "@/lib/briefs";
 import { catalogSource, dateTime, longDate, money, num, pct, stageParts } from "@/lib/format";
+import { AMAZON_NOTE, amazonContext, amazonFacts, KIND_LABEL as SLOT_KIND_LABEL, SOURCE_LABEL, topBannerText } from "@/lib/amazon-search";
 import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActive, NEW_ADS_CAVEAT } from "@/lib/ad-activity";
 import { briefToMarkdown } from "@/lib/markdown";
-import { hasBrief, vendorsOf, type AdActivity, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
+import { hasBrief, vendorsOf, type AdActivity, type AmazonSlot, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
 
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export default async function BriefPage({ params }: { params: Promise<{ slug: st
       <AiBrief slug={record.slug} brief={brief} />
       <KeyNumbers raw={raw} />
       <AmazonChannels raw={raw} />
+      <AmazonSearchSection raw={raw} />
       <AdActivitySection record={record} />
       <ProfitSignals raw={raw} brief={brief} />
       <BreakEven slug={record.slug} site={siteInputs(raw)} />
@@ -70,7 +72,7 @@ function siteInputs(raw: RawSignals): SiteInputs {
 
 function BreakEven({ slug, site }: { slug: string; site: SiteInputs }) {
   return (
-    <Section n={4} title="Break-even ROAS" lede="What ROAS the median order needs to break even, at assumptions you set. Calculated in your browser.">
+    <Section n={5} title="Break-even ROAS" lede="What ROAS the median order needs to break even, at assumptions you set. Calculated in your browser.">
       <RoasCalculator slug={slug} site={site} />
     </Section>
   );
@@ -322,7 +324,202 @@ function AmazonChannels({ raw }: { raw: RawSignals }) {
 }
 
 // --------------------------------------------------------------------------- //
-// 02 Ad activity (deep scan only)
+// 02 Amazon search for the brand's name
+// --------------------------------------------------------------------------- //
+const AMAZON_TITLE = "Amazon search for the brand's name";
+const AMAZON_LEDE = "Who holds the sponsored slots when a shopper searches the brand's own name on amazon.com (page 1).";
+
+const SLOTS_SHOWN = 12;
+
+const SLOT_TONE: Record<AmazonSlot["classification"], { bar: string; tone: Tone; label: string }> = {
+  brand: { bar: "bg-good", tone: "good", label: "Theirs" },
+  competitor: { bar: "bg-bad", tone: "bad", label: "Competitor" },
+  unknown: { bar: "bg-line-strong", tone: "neutral", label: "Unknown" },
+};
+
+function AmazonSearchSection({ raw }: { raw: RawSignals }) {
+  const z = raw.amazon_search;
+  if (!z) {
+    return (
+      <Section n={2} title={AMAZON_TITLE} lede={AMAZON_LEDE}>
+        <Notice>
+          The Amazon search wasn&apos;t run for this brief (the step was skipped, or the brief predates it). Create the brief
+          again to add it.
+        </Notice>
+      </Section>
+    );
+  }
+  if (z.outcome === "blocked" || z.outcome === "error" || z.outcome === "not_run") {
+    return (
+      <Section n={2} title={AMAZON_TITLE} lede={AMAZON_LEDE}>
+        <Notice tone={z.outcome === "blocked" ? "bad" : "neutral"}>
+          {z.outcome === "blocked"
+            ? "Amazon showed a captcha or error page, so the search results weren't read. Nothing here is a zero."
+            : "The Amazon search didn't complete, so there's no data. Nothing here is a zero."}
+          {z.data_gaps.length ? <span className="mt-1 block text-xs">{z.data_gaps.join(" · ")}</span> : null}
+        </Notice>
+      </Section>
+    );
+  }
+  const sponsored = z.slots.filter((s) => s.sponsored);
+  const found = z.outcome === "found";
+  return (
+    <Section
+      n={2}
+      title={AMAZON_TITLE}
+      lede={AMAZON_LEDE}
+      right={
+        z.search_url ? (
+          <a href={z.search_url} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">
+            Open the search ↗
+          </a>
+        ) : null
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat
+          label="Sponsored slots that are theirs"
+          value={found ? `${z.sponsored_brand} of ${z.sponsored_total}` : "Not found"}
+          hint={found ? (z.sponsored_unknown ? `${z.sponsored_unknown} unknown` : "every slot identified") : "brand not on page 1"}
+        />
+        <Stat
+          label="Competitors bidding on their name"
+          value={z.competitors.length}
+          hint={z.competitors.length ? `${z.sponsored_competitor} slot${z.sponsored_competitor === 1 ? "" : "s"}` : "none identified"}
+        />
+        <Stat
+          label="Top 10 organic results"
+          value={z.organic_top10_total ? `${z.organic_top10_brand} of ${z.organic_top10_total}` : "—"}
+          hint="are the brand's"
+        />
+        <Stat label="Top banner" value={topBannerText(z).replace(/ \(.*\)$/, "")} hint={z.top_banner === "competitor" ? z.top_banner_brand : z.top_banner === "brand" ? z.top_banner_brand : "Sponsored Brands ad at the top"} />
+      </div>
+
+      <Card className="p-5">
+        <ul className="space-y-1.5 text-[15px]">
+          {amazonFacts(z).map((f) => (
+            <li key={f} className="flex gap-2">
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span className="min-w-0">{f}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 border-t border-line pt-2 text-xs text-subtle">
+          Searched &ldquo;{z.query}&rdquo; on amazon.com · {amazonContext(z)}. {AMAZON_NOTE}
+        </p>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Card className="min-w-0 p-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <div className="text-sm font-semibold">Sponsored slots, in page order</div>
+            <span className="flex flex-wrap gap-1.5">
+              {(["brand", "competitor", "unknown"] as const).map((c) => (
+                <Pill key={c} tone={SLOT_TONE[c].tone}>
+                  {SLOT_TONE[c].label}
+                </Pill>
+              ))}
+            </span>
+          </div>
+          {sponsored.length ? (
+            <>
+              <ol className="divide-y divide-line">
+                {sponsored.slice(0, SLOTS_SHOWN).map((s) => (
+                  <SlotRow key={`${s.position}-${s.asin ?? s.brand ?? ""}`} s={s} />
+                ))}
+              </ol>
+              {sponsored.length > SLOTS_SHOWN ? (
+                <details className="group">
+                  <summary className="cursor-pointer select-none border-t border-line pt-2 text-sm text-accent hover:underline">
+                    <span className="group-open:hidden">Show {sponsored.length - SLOTS_SHOWN} more</span>
+                    <span className="hidden group-open:inline">Show fewer</span>
+                  </summary>
+                  <ol className="divide-y divide-line">
+                    {sponsored.slice(SLOTS_SHOWN).map((s) => (
+                      <SlotRow key={`${s.position}-${s.asin ?? s.brand ?? ""}`} s={s} />
+                    ))}
+                  </ol>
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-[15px] text-muted">No sponsored slots on page 1.</p>
+          )}
+        </Card>
+        <div className="min-w-0 space-y-4">
+          <Card className="p-5">
+            <div className="mb-2 text-sm font-semibold">Competitors on their name</div>
+            {z.competitors.length ? (
+              <ul className="space-y-1">
+                {z.competitors.map((c) => (
+                  <li key={c.name} className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate">{c.name}</span>
+                    <span className="shrink-0 tabular-nums text-muted">
+                      {c.slots} slot{c.slots === 1 ? "" : "s"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">None identified.</p>
+            )}
+          </Card>
+          <Card className="p-5">
+            <div className="mb-2 text-sm font-semibold">The brand on Amazon</div>
+            <p className="text-sm">
+              {z.amazon_brand ? <span className="font-medium">{z.amazon_brand}</span> : <span className="text-muted">Brand name unconfirmed</span>}
+              {z.amazon_brand && !z.brand_confirmed ? <span className="text-muted"> (unconfirmed)</span> : null}
+            </p>
+            {z.brand_match ? <p className="mt-1 text-xs text-subtle">{z.brand_match}</p> : null}
+            {z.store_url ? (
+              <a href={z.store_url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-accent hover:underline">
+                Brand store ↗
+              </a>
+            ) : null}
+          </Card>
+        </div>
+      </div>
+
+      <details className="group rounded-xl border border-line bg-surface">
+        <summary className="cursor-pointer select-none px-5 py-3 text-sm font-medium text-muted hover:text-fg">
+          All {z.slots.length} results and ads on page 1
+        </summary>
+        <ol className="divide-y divide-line border-t border-line px-5">
+          {z.slots.map((s) => (
+            <SlotRow key={`all-${s.position}-${s.asin ?? s.brand ?? ""}`} s={s} />
+          ))}
+        </ol>
+      </details>
+      {z.notes.length ? <p className="text-xs text-subtle">{z.notes.join(" ")}</p> : null}
+    </Section>
+  );
+}
+
+function SlotRow({ s }: { s: AmazonSlot }) {
+  const t = SLOT_TONE[s.classification];
+  const where = s.sponsored ? SLOT_KIND_LABEL[s.kind] : `Organic #${s.organic_position}`;
+  return (
+    <li className="flex gap-3 py-2">
+      <span className={`mt-1 w-1 shrink-0 self-stretch rounded-full ${t.bar}`} aria-hidden />
+      <span className="w-7 shrink-0 pt-0.5 text-right font-mono text-xs text-subtle">{s.position}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="text-sm font-medium">{s.brand ?? "Brand not shown"}</span>
+          <Pill tone={t.tone}>{t.label}</Pill>
+          <span className="text-xs text-subtle">
+            {where}
+            {s.brand_source !== "none" ? ` · ${SOURCE_LABEL[s.brand_source]}` : ""}
+          </span>
+        </span>
+        {s.title ? <span className="mt-0.5 block truncate text-xs text-muted">{s.title}</span> : null}
+        {s.note ? <span className="mt-0.5 block text-xs text-subtle">{s.note}</span> : null}
+      </span>
+    </li>
+  );
+}
+
+// --------------------------------------------------------------------------- //
+// 03 Ad activity (deep scan only)
 // --------------------------------------------------------------------------- //
 const AD_LEDE = "Ads in the public Meta Ad Library and Google Ads Transparency Center (US). Counts are a proxy for activity: neither library shows spend for these ads.";
 
@@ -331,7 +528,7 @@ function AdActivitySection({ record }: { record: BriefRecord }) {
   const a = raw.ad_activity;
   if (!a) {
     return (
-      <Section n={2} title="Ad activity" lede={AD_LEDE}>
+      <Section n={3} title="Ad activity" lede={AD_LEDE}>
         <Notice>
           Ad activity wasn&apos;t collected for this brief (the ad-library step was skipped, or the brief predates it).
           Create the brief again to add it.
@@ -342,7 +539,7 @@ function AdActivitySection({ record }: { record: BriefRecord }) {
   const facts = adFacts(raw);
   return (
     <Section
-      n={2}
+      n={3}
       title="Ad activity"
       lede={AD_LEDE}
       right={
@@ -626,7 +823,7 @@ function ProfitSignals({ raw, brief }: { raw: RawSignals; brief: FounderBrief | 
   const d = raw.derived;
   const ratio = d.shipping_threshold_to_median_price_ratio;
   return (
-    <Section n={3} title="Profit signals" lede="From the public catalog and the homepage + product page.">
+    <Section n={4} title="Profit signals" lede="From the public catalog and the homepage + product page.">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Fact title="Shipping math">
           {d.shipping_ratio_interpretation ??
@@ -737,7 +934,7 @@ function Tracking({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null 
   const endpoint = fp.evidence[0]?.replace(/\s*\([^)]*\)\s*$/, "");
   return (
     <Section
-      n={5}
+      n={6}
       title="Tracking & measurement"
       lede="Requests observed during a homepage + product page visit."
     >
@@ -894,7 +1091,7 @@ function Vendors({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }
 // --------------------------------------------------------------------------- //
 function CallPrep({ brief }: { brief: FounderBrief | null }) {
   return (
-    <Section n={6} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
+    <Section n={7} title="Call prep" lede="What to ask the founder, what pushback to expect, and a rough size of the prize.">
       {!brief ? (
         <Notice>Call prep is written by the AI brief. Add an LLM key and generate it from the top of this page.</Notice>
       ) : (
@@ -937,7 +1134,7 @@ function CallPrep({ brief }: { brief: FounderBrief | null }) {
 // --------------------------------------------------------------------------- //
 function Caveats({ raw, brief }: { raw: RawSignals; brief: FounderBrief | null }) {
   return (
-    <Section n={7} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
+    <Section n={8} title="Caveats" lede="Where this brief could be wrong, and what couldn't be collected.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
           <div className="mb-3 text-sm font-semibold">Where this might be wrong</div>

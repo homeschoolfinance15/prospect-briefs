@@ -199,10 +199,55 @@ export interface AdActivity {
   duration_s: number | null;
 }
 
+export interface AmazonSlot {
+  position: number;
+  kind: "product" | "top_banner" | "video" | "carousel" | "brand_unit";
+  asin: string | null;
+  title: string | null;
+  brand: string | null;
+  brand_source: "card" | "title" | "banner" | "product_page" | "none";
+  sponsored: boolean;
+  organic_position: number | null;
+  classification: "brand" | "competitor" | "unknown";
+  note?: string | null;
+}
+
+export interface AmazonSearch {
+  status: "ok" | "partial" | "unavailable";
+  outcome: "found" | "not_found" | "blocked" | "error" | "not_run";
+  query: string | null;
+  search_url: string | null;
+  searched_at: string | null;
+  searched_at_et: string | null;
+  location: string | null;
+  logged_out: boolean;
+  amazon_brand: string | null;
+  brand_confirmed: boolean;
+  brand_match: string | null;
+  matched_asin: string | null;
+  store_url: string | null;
+  slots: AmazonSlot[];
+  sponsored_total: number;
+  sponsored_brand: number;
+  sponsored_competitor: number;
+  sponsored_unknown: number;
+  competitors: { name: string; slots: number }[];
+  top_banner: "brand" | "competitor" | "unknown" | "none" | null;
+  top_banner_brand: string | null;
+  organic_top10_brand: number | null;
+  organic_top10_total: number | null;
+  pages_loaded: number;
+  product_pages_checked: string[];
+  notes: string[];
+  data_gaps: string[];
+  duration_s: number | null;
+}
+
 export interface RawSignals {
   /** "browser-v1"; absent on records saved before the field existed. */
   collector?: string;
   ad_activity?: AdActivity | null;
+  amazon_search?: AmazonSearch | null;
   amazon?: AmazonSignals;
   ad_channels?: AdChannel[];
   brand_name: string;

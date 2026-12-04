@@ -14,7 +14,7 @@ const STEPS = [
   },
   {
     title: "Storefront & ads",
-    body: "A real browser visits the store: ad-platform tags, Amazon signals, every vendor, then active ads in the Meta and Google ad libraries.",
+    body: "A real browser visits the store (ad-platform tags, Amazon signals, every vendor), the Meta and Google ad libraries, and an Amazon search for the brand's name.",
   },
   {
     title: "AI brief (optional)",
@@ -32,8 +32,9 @@ export default async function Home() {
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Know the brand before the first call.</h1>
           <p className="text-lg leading-relaxed text-muted">
             Enter an e-commerce site. In about a minute you get its catalog and pricing numbers, the ad platforms it has
-            tracking tags for, its Amazon signals, every marketing vendor its storefront contacts and its active ads in
-            the Meta and Google ad libraries, with an optional AI brief. Got a list?{" "}
+            tracking tags for, its Amazon signals, every marketing vendor its storefront contacts, its active ads in the
+            Meta and Google ad libraries and who holds the sponsored slots when shoppers search its name on Amazon, with
+            an optional AI brief. Got a list?{" "}
             <Link href="/batch" className="font-medium text-accent hover:underline">
               Scan several in a row
             </Link>

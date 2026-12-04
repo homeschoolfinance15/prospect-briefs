@@ -28,16 +28,19 @@ load_dotenv(HERE / ".env")
 
 from analyzer import LLMOverride  # noqa: E402
 from collector.ads import amazon_share, summary_line  # noqa: E402
+from collector.amazon import batch_cells as amazon_batch_cells  # noqa: E402
+from collector.amazon import summary_line as amazon_summary_line  # noqa: E402
 from collector.common import normalize_domain, registrable_domain  # noqa: E402
 from db import get_store  # noqa: E402
-from schemas import AdActivity  # noqa: E402
+from schemas import AdActivity, AmazonSearch  # noqa: E402
 from service import analyze_existing, generate_and_save  # noqa: E402
 
 BATCH_COLUMNS = [
     "brand", "domain", "slug", "platform", "products", "median_price", "free_shipping_threshold",
     "meta_page", "meta_status", "meta_active_ads", "meta_ads_parsed", "meta_new_last_30d", "meta_pct_to_amazon",
     "meta_pct_to_brand_site", "meta_median_days_running", "google_ads_found", "google_ad_count",
-    "google_last_shown", "data_gaps",
+    "google_last_shown", "amazon_search_status", "amazon_own_slots", "amazon_competitors", "amazon_competitor_names",
+    "amazon_top_banner", "amazon_organic_top10", "data_gaps",
 ]
 
 
@@ -57,6 +60,7 @@ async def main() -> int:
     ap.add_argument("--llm-model", help="Model id (default: provider default)")
     ap.add_argument("--print-json", action="store_true", help="Print the saved record as JSON")
     ap.add_argument("--no-ads", action="store_true", help="Skip the Meta Ad Library / Google Ads Transparency step")
+    ap.add_argument("--no-amazon", action="store_true", help="Skip the Amazon search for the brand's name")
     ap.add_argument("--batch", metavar="FILE", help="Run several brands from a file ('Brand, domain' per line)")
     ap.add_argument("--csv", metavar="FILE", help="With --batch: write one row per brand to this CSV")
     ap.add_argument("--pace", type=float, default=20.0, help="With --batch: seconds between brands (default 20)")
@@ -87,6 +91,7 @@ async def main() -> int:
             run_analysis=not args.no_llm,
             progress=progress,
             ad_activity=False if args.no_ads else None,
+            amazon_search=False if args.no_amazon else None,
         )
 
     record, analysis = result["record"], result["analysis"]
@@ -99,6 +104,8 @@ async def main() -> int:
     print(f"data gaps: {len(raw.get('data_gaps') or [])}")
     if raw.get("ad_activity"):
         print(f"ads:       {summary_line(AdActivity.model_validate(raw['ad_activity']))}")
+    if raw.get("amazon_search"):
+        print(f"amazon:    {amazon_summary_line(AmazonSearch.model_validate(raw['amazon_search']))}")
     print(f"analysis:  {analysis['status']}" + (f" ({analysis['error']})" if analysis.get("error") else ""))
     if brief:
         print(f"stage:     {brief.get('martech_maturity_stage')}")
@@ -161,6 +168,16 @@ def batch_row(record: dict) -> dict:
             google_ad_count=g.ad_count_text,
             google_last_shown=g.last_shown,
         )
+    if raw.get("amazon_search"):
+        z = AmazonSearch.model_validate(raw["amazon_search"])
+        row.update(
+            amazon_search_status=z.outcome,
+            **amazon_batch_cells(z),
+            amazon_competitor_names="; ".join(f"{c.name} ({c.slots})" for c in z.competitors) or None,
+            amazon_top_banner=(f"{z.top_banner}: {z.top_banner_brand}" if z.top_banner_brand else z.top_banner)
+            if z.outcome in ("found", "not_found") else None,
+            amazon_organic_top10=f"{z.organic_top10_brand}/{z.organic_top10_total}" if z.outcome == "found" else None,
+        )
     return row
 
 
@@ -184,6 +201,7 @@ async def run_batch(args, llm: LLMOverride) -> int:
                 run_analysis=not args.no_llm,
                 progress=progress,
                 ad_activity=False if args.no_ads else None,
+                amazon_search=False if args.no_amazon else None,
             )
         except Exception as exc:  # one brand failing never stops the batch
             print(f"  ✗ failed: {type(exc).__name__}: {exc}")

@@ -23,7 +23,7 @@ DEFAULT_MODELS = {
     "api.groq.com": "llama-3.3-70b-versatile",
     "api.openai.com": "gpt-4o-mini",
 }
-PROMPT_VERSION = "2026-12-v4"
+PROMPT_VERSION = "2026-12-v5"
 
 MaturityStage = Literal["Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated"]
 STAGES: tuple[str, ...] = ("Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated")
@@ -183,6 +183,12 @@ as an explicit [Hypothesis] range with its formula. Counts, ages, formats, landi
 are [Observed Fact] (cite the field, e.g. "ad_activity.meta.active_ads_reported = 144"). What they suggest \
 about strategy, testing cadence, scale or channel mix is a [Hypothesis]. Stats over parsed ads cover \
 meta.cards_parsed ads, not every active ad; say so when citing them.
+8. amazon_search is one logged-out amazon.com search for the brand's own name (page 1, one moment, one \
+location). Slot counts, competitor names, the top banner and organic positions are [Observed Fact] (cite the \
+field, e.g. "amazon_search.sponsored_brand = 10 of sponsored_total = 24"). Slots classified "unknown" have \
+no identifiable brand; never assign them. Sponsored slots rotate and no bids or spend are visible: why \
+competitors bid on the name, or what it costs the brand, is a [Hypothesis]. outcome "blocked" or "not_found" \
+is not a zero.
 
 Field guidance:
 - martech_maturity_stage, exactly one of: "Stage 1: Scrappy" (pixel-only, few tools, low ad volume); \
@@ -209,6 +215,8 @@ estimated_opportunity_note states the formula and the resulting range.
 - Use ad_activity where it is present: Meta active-ad count, share of ads linking to Amazon vs the brand's \
 site, offer terms in ad copy (discounting in ads is a margin signal), new ads in the last 30 days, Google \
 ad formats and Shopping ads. Compare with the site's ad tags (e.g. a Meta pixel with 0 active Meta ads).
+- Use amazon_search where it is present: how many sponsored slots on the brand's own name are its own vs \
+competitors', who the competitors are, the top banner and organic share. Discovery questions may reference it.
 - unit_economics_and_margin_signals: 4-7 items on price points, discount depth, shipping threshold vs \
 median price, subscriptions/bundles, launch velocity, and what each implies for profit-per-order bidding.
 - discovery_questions_for_founders: exactly 3 questions for the brand's founder, each tied to a specific \
@@ -295,8 +303,39 @@ def compact_signals(raw: RawSignals) -> dict[str, Any]:
         "ad_channels": [{"channel": c.channel, "evidence": c.evidence[:3]} for c in raw.ad_channels or []],
         "amazon": raw.amazon.model_dump() if raw.amazon else None,
         "ad_activity": compact_ad_activity(raw),
+        "amazon_search": compact_amazon_search(raw),
         "data_gaps": raw.data_gaps,
     }
+
+
+def compact_amazon_search(raw: RawSignals) -> dict[str, Any] | None:
+    z = raw.amazon_search
+    if z is None:
+        return None
+    out: dict[str, Any] = {"outcome": z.outcome, "query": z.query, "searched_at": z.searched_at, "logged_out": z.logged_out}
+    if z.outcome not in ("found", "not_found"):
+        out["data_gaps"] = z.data_gaps
+        return out
+    out.update(
+        amazon_brand=z.amazon_brand,
+        brand_confirmed=z.brand_confirmed,
+        brand_match=z.brand_match,
+        sponsored_total=z.sponsored_total,
+        sponsored_brand=z.sponsored_brand,
+        sponsored_competitor=z.sponsored_competitor,
+        sponsored_unknown=z.sponsored_unknown,
+        competitors=[c.model_dump() for c in z.competitors],
+        top_banner=z.top_banner,
+        top_banner_brand=z.top_banner_brand,
+        organic_top10_brand=z.organic_top10_brand,
+        organic_top10_total=z.organic_top10_total,
+        sponsored_slots=[
+            {"position": s.position, "kind": s.kind, "brand": s.brand, "classification": s.classification, "title": (s.title or "")[:80]}
+            for s in z.slots if s.sponsored
+        ][:30],
+        notes=z.notes,
+    )
+    return out
 
 
 def compact_ad_activity(raw: RawSignals) -> dict[str, Any] | None:

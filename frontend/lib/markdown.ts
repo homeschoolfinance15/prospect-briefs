@@ -1,4 +1,5 @@
 import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL } from "./ad-activity";
+import { AMAZON_NOTE, amazonContext, amazonFacts, KIND_LABEL } from "./amazon-search";
 import { catalogSource, longDate, money, num, pct } from "./format";
 import { explainRoas, explanationLines, formatRoas, thresholdComparison, type RoasAssumptions, type SiteInputs } from "./roas";
 import { hasBrief, vendorsOf, type BriefRecord } from "./types";
@@ -69,6 +70,7 @@ export function briefToMarkdown(record: BriefRecord): string {
     out.push("- amazon.com itself was not checked.");
   }
 
+  out.push(...amazonSearchMarkdown(record));
   out.push(...adActivityMarkdown(record));
 
   if (b) {
@@ -98,12 +100,41 @@ export function briefToMarkdown(record: BriefRecord): string {
   return out.join("\n") + "\n";
 }
 
+function amazonSearchMarkdown(record: BriefRecord): string[] {
+  const z = record.raw_signals.amazon_search;
+  const out = ["\n## Amazon search for the brand's name"];
+  if (!z) {
+    out.push("- Not collected for this brief.");
+    return out;
+  }
+  if (z.outcome !== "found" && z.outcome !== "not_found") {
+    out.push(list([...amazonFacts(z), ...z.data_gaps]));
+    return out;
+  }
+  out.push(`_Searched "${z.query}" on amazon.com, page 1 · ${amazonContext(z)}. ${AMAZON_NOTE}_`);
+  out.push(list(amazonFacts(z)));
+  out.push(`- Amazon brand: ${z.amazon_brand ?? "unconfirmed"}${z.amazon_brand && !z.brand_confirmed ? " (unconfirmed)" : ""}${z.brand_match ? ` (${z.brand_match})` : ""}`);
+  const sp = z.slots.filter((s) => s.sponsored);
+  if (sp.length) {
+    out.push("\nSponsored slots, in page order:");
+    out.push(
+      sp
+        .map(
+          (s) =>
+            `${s.position}. ${KIND_LABEL[s.kind]}: ${s.brand ?? "brand not shown"} (${s.classification === "brand" ? "theirs" : s.classification})${s.title ? `: ${s.title}` : ""}`,
+        )
+        .join("\n"),
+    );
+  }
+  return out;
+}
+
 function adActivityMarkdown(record: BriefRecord): string[] {
   const raw = record.raw_signals;
   const a = raw.ad_activity;
   const out = ["\n## Ad activity"];
   if (!a) {
-    out.push(`- Available in the deep scan: \`python run_local.py --brand "${record.brand_name}" --domain ${record.domain}\``);
+    out.push("- Not collected for this brief.");
     return out;
   }
   out.push(`_Meta Ad Library and Google Ads Transparency Center, US, collected ${longDate(a.collected_at)}. Counts only: no spend is public for these ads._`);

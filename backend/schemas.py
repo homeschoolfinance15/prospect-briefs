@@ -288,6 +288,63 @@ class AdActivity(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Amazon search for the brand's own name (one logged-out search, page 1)
+# --------------------------------------------------------------------------- #
+class AmazonSlot(BaseModel):
+    position: int = Field(description="Order on the page, 1 = first unit or result.")
+    kind: Literal["product", "top_banner", "video", "carousel", "brand_unit"] = "product"
+    asin: str | None = None
+    title: str | None = None
+    brand: str | None = Field(default=None, description="Brand as shown (card brand line, banner, title or byline).")
+    brand_source: Literal["card", "title", "banner", "product_page", "none"] = "none"
+    sponsored: bool = False
+    organic_position: int | None = None
+    classification: Literal["brand", "competitor", "unknown"] = "unknown"
+    note: str | None = Field(default=None, description="Why a slot with a brand name is still unknown.")
+
+
+class AmazonCompetitor(BaseModel):
+    name: str
+    slots: int
+
+
+class AmazonSearch(BaseModel):
+    status: CollectorStatus = "unavailable"
+    # found: the brand appears in the results (or its Amazon brand was confirmed); not_found: the search loaded and
+    # nothing on page 1 is the brand's; blocked: captcha / robot check / error page.
+    outcome: Literal["found", "not_found", "blocked", "error", "not_run"] = "not_run"
+    query: str | None = None
+    search_url: str | None = None
+    searched_at: str | None = None
+    searched_at_et: str | None = Field(default=None, description='e.g. "Dec 4, 2026, 10:09 AM ET".')
+    location: str | None = Field(default=None, description='The "Deliver to" location Amazon showed.')
+    logged_out: bool = True
+
+    amazon_brand: str | None = Field(default=None, description="The brand's name on Amazon, from a product page byline.")
+    brand_confirmed: bool = False
+    brand_match: str | None = Field(default=None, description="How the Amazon brand was identified, or why not.")
+    matched_asin: str | None = None
+    store_url: str | None = None
+
+    slots: list[AmazonSlot] = Field(default_factory=list, description="Every result and sponsored unit, page order.")
+    sponsored_total: int = 0
+    sponsored_brand: int = 0
+    sponsored_competitor: int = 0
+    sponsored_unknown: int = 0
+    competitors: list[AmazonCompetitor] = Field(default_factory=list)
+    top_banner: Literal["brand", "competitor", "unknown", "none"] | None = None
+    top_banner_brand: str | None = None
+    organic_top10_brand: int | None = None
+    organic_top10_total: int | None = None
+
+    pages_loaded: int = 0
+    product_pages_checked: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    data_gaps: list[str] = Field(default_factory=list)
+    duration_s: float | None = None
+
+
+# --------------------------------------------------------------------------- #
 # Derived + unified
 # --------------------------------------------------------------------------- #
 class DerivedMetrics(BaseModel):
@@ -318,6 +375,7 @@ class RawSignals(BaseModel):
     amazon: AmazonSignals | None = None
     ad_channels: list[AdChannel] | None = None
     ad_activity: AdActivity | None = None
+    amazon_search: AmazonSearch | None = None
 
     data_gaps: list[str] = Field(default_factory=list)
     durations_s: dict[str, float] = Field(default_factory=dict)

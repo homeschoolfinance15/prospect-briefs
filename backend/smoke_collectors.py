@@ -4,6 +4,7 @@
     python smoke_collectors.py --domain brand.com --start-tier 2      # force the sitemap path
     python smoke_collectors.py --domain brand.com --only catalog
     python smoke_collectors.py --domain graza.co --brand Graza --only ads   # Meta Ad Library + Google Ads Transparency
+    python smoke_collectors.py --domain graza.co --brand Graza --only amazon   # storefront, then the Amazon search
 
 Prints a compact summary (nothing is written to disk). Add --json to dump the full payload.
 """
@@ -20,6 +21,8 @@ from dotenv import load_dotenv
 
 from collector import collect_catalog, collect_storefront
 from collector.ads import collect_ad_activity, summary_line
+from collector.amazon import collect_amazon_search
+from collector.amazon import summary_line as amazon_summary_line
 
 HERE = Path(__file__).resolve().parent
 
@@ -27,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--domain", required=True)
-    ap.add_argument("--only", choices=["catalog", "storefront", "ads"])
+    ap.add_argument("--only", choices=["catalog", "storefront", "ads", "amazon"])
     ap.add_argument("--brand", help="Brand name for the ad-library search (default: the domain's first label)")
     ap.add_argument("--start-tier", type=int, default=1, choices=[1, 2, 3])
     ap.add_argument("--product-url", help="Override the sample product URL passed to the storefront collector")
@@ -46,6 +49,24 @@ async def main() -> None:
         g = ads.google
         print(f"   google: {g.ad_count_text} formats={g.formats} platforms={g.platforms} approx={g.approximate} last_shown={g.last_shown}")
         for gap in ads.data_gaps:
+            print(f"   gap: {gap}")
+        return
+    if args.only == "amazon":
+        sf = await collect_storefront(args.domain, args.product_url)
+        z = await collect_amazon_search(args.brand or args.domain.split(".")[0], sf.amazon, domain=sf.final_domain or args.domain)
+        if args.json:
+            print(json.dumps(z.model_dump(), indent=2, default=str))
+        print(f"\n=== {args.domain}\n[amazon] {z.outcome}: {amazon_summary_line(z)} ({z.duration_s}s, {z.pages_loaded} pages)")
+        print(f"   site: asins={sf.amazon.asins[:3]} links={sf.amazon.store_links[:3]}")
+        print(f"   brand: {z.amazon_brand!r} confirmed={z.brand_confirmed} via {z.brand_match!r} asin={z.matched_asin} store={z.store_url}")
+        print(f"   searched {z.searched_at_et}; checked {z.product_pages_checked}; competitors={[(c.name, c.slots) for c in z.competitors]}")
+        for x in z.slots:
+            if x.sponsored or (x.organic_position or 99) <= 10:
+                tag = "SP " if x.sponsored else f"o{x.organic_position:<2}"
+                print(f"   {x.position:>3} {x.kind:<10} {tag} {x.classification:<10} {str(x.brand)[:24]:<24} [{x.brand_source}] {x.asin} {str(x.title)[:60]}")
+        for n in z.notes:
+            print(f"   note: {n}")
+        for gap in z.data_gaps:
             print(f"   gap: {gap}")
         return
     sample_url = args.product_url

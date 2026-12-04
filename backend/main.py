@@ -77,6 +77,7 @@ class GenerateRequest(BaseModel):
     llm: LLMOverride | None = None
     run_analysis: bool = True
     ad_activity: bool | None = None  # default: COLLECT_AD_ACTIVITY (true)
+    amazon_search: bool | None = None  # default: COLLECT_AMAZON (true)
 
     @field_validator("brand_name")
     @classmethod
@@ -156,6 +157,7 @@ async def generate(req: GenerateRequest) -> dict[str, Any]:
         llm=req.llm,
         run_analysis=req.run_analysis,
         ad_activity=req.ad_activity,
+        amazon_search=req.amazon_search,
     )
 
 
@@ -178,6 +180,7 @@ async def generate_stream(req: GenerateRequest) -> StreamingResponse:
                 run_analysis=req.run_analysis,
                 progress=progress,
                 ad_activity=req.ad_activity,
+                amazon_search=req.amazon_search,
             )
             await queue.put({"type": "result", **result})
         except Exception as exc:
