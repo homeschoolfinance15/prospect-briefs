@@ -1,5 +1,5 @@
 import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL } from "./ad-activity";
-import { catalogSource, fitLabel, longDate, money, num, pct } from "./format";
+import { catalogSource, longDate, money, num, pct } from "./format";
 import { explainRoas, explanationLines, formatRoas, thresholdComparison, type RoasAssumptions, type SiteInputs } from "./roas";
 import { hasBrief, vendorsOf, type BriefRecord } from "./types";
 
@@ -27,11 +27,10 @@ export function briefToMarkdown(record: BriefRecord): string {
   out.push(`${record.domain} · ${s.platform} · ${catalogSource(c.catalog_method)} · collected ${longDate(raw.collected_at)}`);
 
   if (b) {
-    out.push(`\n## Verdict: ${b.laurence_fit_score}/10, ${fitLabel(b.laurence_fit_score)} (${b.martech_maturity_stage})`);
+    out.push(`\n## AI summary (${b.martech_maturity_stage})`);
     out.push(b.executive_summary);
-    out.push(`\n**Why this score:** ${b.laurence_fit_rationale}`);
   } else {
-    out.push(`\n_No AI verdict yet: collected data only._`);
+    out.push(`\n_No AI brief yet: collected data only._`);
   }
 
   out.push(`\n## Key numbers`);

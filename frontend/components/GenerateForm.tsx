@@ -15,7 +15,7 @@ const STEPS: { id: StepId; label: string }[] = [
   { id: "catalog", label: "Reading the catalog" },
   { id: "storefront", label: "Visiting the store" },
   { id: "ads", label: "Checking ad libraries" },
-  { id: "analysis", label: "Writing the AI verdict" },
+  { id: "analysis", label: "Writing the AI brief" },
   { id: "save", label: "Saving" },
 ];
 
@@ -219,7 +219,7 @@ export default function GenerateForm() {
             onChange={(e) => setWriteBrief(e.target.checked)}
             className="h-4 w-4 accent-[var(--color-accent)]"
           />
-          Include AI verdict{clientKey ? ` (${settings.model})` : health.serverKey ? " (server key)" : ""}
+          Include AI brief{clientKey ? ` (${settings.model})` : health.serverKey ? " (server key)" : ""}
           {!canWriteBrief ? (
             <>
               <span>·</span>
@@ -246,7 +246,7 @@ export default function GenerateForm() {
 
       {phase === "done" && result?.analysis.status === "failed" ? (
         <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
-          Data saved, but the AI verdict failed: {result.analysis.error}{" "}
+          Data saved, but the AI brief failed: {result.analysis.error}{" "}
           <Link href={`/brief/${result.slug}`} className="font-medium underline">
             Open the brief
           </Link>

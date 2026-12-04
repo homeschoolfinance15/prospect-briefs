@@ -41,7 +41,7 @@ export function CopyMarkdownButton({ markdown, roas }: { markdown: string; roas?
 }
 
 /** Runs Phase 2 (LLM) on stored raw signals using the key from Settings. */
-export function AnalyzeButton({ slug, label = "Generate AI verdict", compact = false }: { slug: string; label?: string; compact?: boolean }) {
+export function AnalyzeButton({ slug, label = "Generate AI brief", compact = false }: { slug: string; label?: string; compact?: boolean }) {
   const router = useRouter();
   const settings = useLlmSettings();
   const [state, setState] = useState<"idle" | "running" | "error">("idle");

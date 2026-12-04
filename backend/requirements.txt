@@ -1,4 +1,4 @@
-# Laurence D2C Founder Briefing Agent: backend dependencies
+# Prospect Briefs: backend dependencies
 # Python 3.11+. Free, open-source collection tooling only (no paid scraping/search APIs).
 
 # --- Collection ---

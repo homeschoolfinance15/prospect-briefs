@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
             <Link href="/" className="flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fg text-sm font-bold text-bg">L</span>
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fg text-sm font-bold text-bg">P</span>
               <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">Prospect Briefs</span>
             </Link>
             <nav className="flex items-center gap-1">

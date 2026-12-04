@@ -47,7 +47,7 @@ def progress(step: str, status: str, message: str) -> None:
 
 
 async def main() -> int:
-    ap = argparse.ArgumentParser(description="Laurence D2C Founder Briefing Agent: local run")
+    ap = argparse.ArgumentParser(description="Prospect Briefs: local run")
     ap.add_argument("--brand", help="Brand name, e.g. 'SPYLT'")
     ap.add_argument("--domain", help="Storefront domain, e.g. drinkspylt.com")
     ap.add_argument("--analyze", metavar="SLUG", help="Only (re)run the LLM brief for an existing record")
@@ -101,7 +101,7 @@ async def main() -> int:
         print(f"ads:       {summary_line(AdActivity.model_validate(raw['ad_activity']))}")
     print(f"analysis:  {analysis['status']}" + (f" ({analysis['error']})" if analysis.get("error") else ""))
     if brief:
-        print(f"fit:       {brief.get('laurence_fit_score')}/10, {brief.get('martech_maturity_stage')}")
+        print(f"stage:     {brief.get('martech_maturity_stage')}")
         print(f"summary:   {brief.get('executive_summary', '')[:400]}")
     if args.print_json:
         print(json.dumps(record, indent=2, default=str))

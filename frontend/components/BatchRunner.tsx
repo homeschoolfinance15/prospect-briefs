@@ -7,6 +7,7 @@ import { openLlmSettings } from "@/components/LlmSettingsButton";
 import { Button, Card, Pill } from "@/components/ui";
 import { llmPayload, useLlmSettings } from "@/lib/llm-settings";
 import { adCells } from "@/lib/ad-activity";
+import { stageParts } from "@/lib/format";
 import { DEFAULT_ASSUMPTIONS, describeAssumptions, explainRoas, explanationLines, type Explanation } from "@/lib/roas";
 import { hasBrief, type BriefRecord, type FounderBrief, type RawSignals } from "@/lib/types";
 
@@ -43,7 +44,7 @@ type SortKey =
   | "channels"
   | "amazon"
   | "vendors"
-  | "fit"
+  | "stage"
   | "roas"
   | "metaAds"
   | "metaNew"
@@ -86,7 +87,7 @@ function cells(r: Row) {
     amazonList: raw?.amazon?.signals ?? [],
     attribution: (raw?.derived.attribution_stack ?? []).filter((t) => !t.startsWith("First-party")),
     vendors: raw?.storefront.vendors?.length ?? null,
-    fit: r.brief?.laurence_fit_score ?? null,
+    stage: stageParts(r.brief?.martech_maturity_stage),
     gaps: raw?.data_gaps.length ?? null,
     ads: adCells(raw),
     roasEx:
@@ -202,7 +203,7 @@ export default function BatchRunner() {
               brief,
               slug: record.slug,
               brand: record.brand_name,
-              aiError: analysis.status === "failed" ? (analysis.error ?? "AI verdict failed") : undefined,
+              aiError: analysis.status === "failed" ? (analysis.error ?? "AI brief failed") : undefined,
               status: "done",
               seconds: Math.round((Date.now() - t0) / 100) / 10,
             });
@@ -233,7 +234,7 @@ export default function BatchRunner() {
     const header = [
       "brand", "domain", "products", "median_price", "pct_variants_on_sale", "free_shipping_threshold", "ad_channels_tagged", "amazon_signals",
       "attribution_tools", "vendors", "break_even_roas_default_assumptions", "meta_status", "meta_active_ads", "meta_new_last_30d", "meta_ads_parsed",
-      "meta_pct_ads_to_amazon", "google_ads_found", "google_ad_count", "ad_activity_collected_at", "fit_score", "data_gaps", "status", "brief_url",
+      "meta_pct_ads_to_amazon", "google_ads_found", "google_ad_count", "ad_activity_collected_at", "martech_stage", "data_gaps", "status", "brief_url",
     ];
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? "" : String(v);
@@ -247,7 +248,7 @@ export default function BatchRunner() {
           r.brand, r.domain, c.products, c.median, c.onSale, c.freeShip, c.channels.join("; "), c.amazonList.join("; "),
           c.attribution.join("; "), c.vendors, c.roasEx ? (c.roasEx.result.breakEvenRoas === null ? "loss before ads" : c.roasEx.result.breakEvenRoas.toFixed(2)) : "",
           c.ads.metaStatus, c.ads.metaActive, c.ads.metaNew30, c.ads.metaParsed, c.ads.metaAmazonPct, c.ads.google === null ? "" : c.ads.google ? "yes" : "no", c.ads.googleText,
-          r.raw?.ad_activity?.collected_at ?? "", c.fit, c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
+          r.raw?.ad_activity?.collected_at ?? "", r.brief?.martech_maturity_stage ?? "", c.gaps, r.status === "error" ? `error: ${r.error}` : r.status,
           r.slug ? `${location.origin}/brief/${r.slug}` : "",
         ].map(esc).join(","),
       );
@@ -280,8 +281,8 @@ export default function BatchRunner() {
           return c.amazon ?? -1;
         case "vendors":
           return c.vendors ?? -1;
-        case "fit":
-          return c.fit ?? -1;
+        case "stage":
+          return c.stage.n ?? -1;
         case "roas":
           return c.roasEx ? (c.roasEx.result.breakEvenRoas ?? 99) : -1;
         case "metaAds":
@@ -351,7 +352,7 @@ export default function BatchRunner() {
               onChange={(e) => setWithAi(e.target.checked)}
               className="h-4 w-4 accent-[var(--color-accent)]"
             />
-            Add AI fit score (slower)
+            Add AI brief (slower)
             {!canAi ? (
               <button type="button" onClick={openLlmSettings} className="font-medium text-accent hover:underline">
                 add a key
@@ -403,7 +404,7 @@ export default function BatchRunner() {
                   <th className="px-3 py-2 text-left font-medium">Attribution</th>
                   {th("vendors", "Vendors")}
                   {th("roas", "Break-even ROAS ⓘ", "text-right", ROAS_TOOLTIP)}
-                  {withAi ? th("fit", "Fit") : null}
+                  {withAi ? th("stage", "Martech stage", "text-left") : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -469,7 +470,7 @@ export default function BatchRunner() {
                           "—"
                         )}
                       </td>
-                      {withAi ? <td className="px-3 py-2.5 text-right tabular-nums">{c.fit ?? "—"}</td> : null}
+                      {withAi ? <td className="px-3 py-2.5 whitespace-nowrap">{c.stage.name || "—"}</td> : null}
                     </tr>,
                     openRoas === r.key && c.roasEx ? (
                       <tr key={`${r.key}-roas`} className="bg-sunken/50">

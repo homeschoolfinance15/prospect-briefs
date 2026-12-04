@@ -6,7 +6,7 @@ import RoasCalculator from "@/components/RoasCalculator";
 import type { SiteInputs } from "@/lib/roas";
 import { Bullets, Card, Labeled, Notice, Pill, Section, Stat, type Tone } from "@/components/ui";
 import { getBrief } from "@/lib/briefs";
-import { catalogSource, dateTime, fitLabel, longDate, money, num, pct } from "@/lib/format";
+import { catalogSource, dateTime, longDate, money, num, pct, stageParts } from "@/lib/format";
 import { adFacts, formatLabel, googleCount, googleTotal, LANDING_LABEL, metaActive, NEW_ADS_CAVEAT } from "@/lib/ad-activity";
 import { briefToMarkdown } from "@/lib/markdown";
 import { hasBrief, vendorsOf, type AdActivity, type BriefRecord, type FounderBrief, type PixelPing, type RawSignals, type VendorHit } from "@/lib/types";
@@ -35,7 +35,7 @@ export default async function BriefPage({ params }: { params: Promise<{ slug: st
   return (
     <div className="mx-auto max-w-5xl space-y-12">
       <Header record={record} markdown={briefToMarkdown(record)} roas={{ slug: record.slug, site: siteInputs(raw) }} />
-      <Verdict slug={record.slug} brief={brief} />
+      <AiBrief slug={record.slug} brief={brief} />
       <KeyNumbers raw={raw} />
       <AmazonChannels raw={raw} />
       <AdActivitySection record={record} />
@@ -50,7 +50,7 @@ export default async function BriefPage({ params }: { params: Promise<{ slug: st
 }
 
 // --------------------------------------------------------------------------- //
-// Header + verdict
+// Header + AI brief
 // --------------------------------------------------------------------------- //
 function BackLink() {
   return (
@@ -109,16 +109,16 @@ function Header({ record, markdown, roas }: { record: BriefRecord; markdown: str
   );
 }
 
-function Verdict({ slug, brief }: { slug: string; brief: FounderBrief | null }) {
+function AiBrief({ slug, brief }: { slug: string; brief: FounderBrief | null }) {
   if (!brief) {
     return (
       <Card className="border-dashed p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-xl">
-            <h2 className="text-lg font-semibold">No AI verdict yet</h2>
+            <h2 className="text-lg font-semibold">No AI brief yet</h2>
             <p className="mt-1 text-[15px] leading-relaxed text-muted">
-              Everything below was collected from the brand&apos;s public storefront. Add a free Gemini key to get a fit
-              score for Laurence, a plain-English summary, every vendor named and categorized, and a call-prep sheet.
+              Everything below was collected from the brand&apos;s public storefront. Add a free Gemini key to get a
+              plain-English summary, every vendor named and categorized, and a call-prep sheet.
             </p>
           </div>
           <div className="shrink-0">
@@ -128,31 +128,25 @@ function Verdict({ slug, brief }: { slug: string; brief: FounderBrief | null }) 
       </Card>
     );
   }
-  const score = brief.laurence_fit_score;
-  const color = score >= 8 ? "text-good" : score >= 5 ? "text-warn" : "text-bad";
+  const stage = stageParts(brief.martech_maturity_stage);
   return (
     <Card className="overflow-hidden">
       <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-[200px_1fr]">
         <div className="space-y-2 md:border-r md:border-line md:pr-6">
-          <div className="text-xs font-medium text-subtle">Fit for Laurence</div>
-          <div className="flex items-baseline gap-1">
-            <span className={`text-6xl font-semibold tabular-nums tracking-tight ${color}`}>{score}</span>
-            <span className="text-lg text-subtle">/10</span>
-          </div>
-          <div className={`text-sm font-semibold ${color}`}>{fitLabel(score)}</div>
-          <div className="text-sm text-muted">{brief.martech_maturity_stage.replace(/^Stage \d: /, "")}</div>
+          <div className="text-xs font-medium text-subtle">Martech stage (AI read)</div>
+          {stage.n !== null ? (
+            <div className="flex items-baseline gap-1">
+              <span className="text-6xl font-semibold tabular-nums tracking-tight">{stage.n}</span>
+              <span className="text-lg text-subtle">of 3</span>
+            </div>
+          ) : null}
+          <div className="text-sm font-semibold">{stage.name}</div>
         </div>
         <div className="min-w-0 space-y-4">
           <div>
             <div className="mb-1 text-xs font-medium text-subtle">Summary</div>
             <p className="text-[15px] leading-relaxed">
               <Labeled text={brief.executive_summary} />
-            </p>
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-medium text-subtle">Why this score</div>
-            <p className="text-[15px] leading-relaxed text-muted">
-              <Labeled text={brief.laurence_fit_rationale} />
             </p>
           </div>
         </div>

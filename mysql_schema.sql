@@ -1,4 +1,4 @@
--- Laurence D2C Founder Briefing Agent: MySQL schema
+-- Prospect Briefs: MySQL schema
 -- Compatible with MySQL 8, TiDB Cloud Serverless, Aiven for MySQL and MariaDB 10.5+.
 -- The backend also runs this automatically (CREATE TABLE IF NOT EXISTS) on first use.
 

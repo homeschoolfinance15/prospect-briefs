@@ -116,5 +116,5 @@ async def _maybe_analyze(raw: RawSignals, llm: LLMOverride | None, run_analysis:
         msg = f"Unexpected analysis error: {type(exc).__name__}: {str(exc)[:200]}"
         await _emit(progress, "analysis", "failed", msg)
         return {"status": "failed", "error": msg, "model": cfg.model}
-    await _emit(progress, "analysis", "done", f"Brief written (fit score {brief.get('laurence_fit_score')}/10)")
+    await _emit(progress, "analysis", "done", f"Brief written ({brief.get('martech_maturity_stage')})")
     return {"status": "done", "error": None, "model": cfg.model, "brief": brief}

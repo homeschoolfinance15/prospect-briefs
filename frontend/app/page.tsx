@@ -1,6 +1,6 @@
 import Link from "next/link";
 import GenerateForm from "@/components/GenerateForm";
-import { Card, FitBadge, Notice } from "@/components/ui";
+import { BriefBadge, Card, Notice } from "@/components/ui";
 import { listBriefs } from "@/lib/briefs";
 import { longDate, num } from "@/lib/format";
 import type { BriefSummary } from "@/lib/types";
@@ -17,8 +17,8 @@ const STEPS = [
     body: "A real browser visits the store: ad-platform tags, Amazon signals, every vendor, then active ads in the Meta and Google ad libraries.",
   },
   {
-    title: "AI verdict (optional)",
-    body: "With a free Gemini key: a fit score for Laurence, every vendor named, and questions for the first call.",
+    title: "AI brief (optional)",
+    body: "With a free Gemini key: a plain-English summary, every vendor named, and questions for the first call.",
   },
 ];
 
@@ -33,7 +33,7 @@ export default async function Home() {
           <p className="text-lg leading-relaxed text-muted">
             Enter an e-commerce site. In about a minute you get its catalog and pricing numbers, the ad platforms it has
             tracking tags for, its Amazon signals, every marketing vendor its storefront contacts and its active ads in
-            the Meta and Google ad libraries, with an optional AI verdict on fit for Laurence. Got a list?{" "}
+            the Meta and Google ad libraries, with an optional AI brief. Got a list?{" "}
             <Link href="/batch" className="font-medium text-accent hover:underline">
               Scan several in a row
             </Link>
@@ -91,7 +91,7 @@ function BriefCard({ b }: { b: BriefSummary }) {
             <div className="truncate text-[17px] font-semibold">{b.brand_name}</div>
             <div className="truncate text-sm text-subtle">{b.domain}</div>
           </div>
-          <FitBadge score={b.has_brief ? b.fit_score : null} />
+          <BriefBadge hasBrief={b.has_brief} />
         </div>
         <p className="mt-4 text-sm text-muted">{facts.join(" · ") || "—"}</p>
         <p className="mt-1 truncate text-sm text-muted" title={(b.ad_channels ?? []).join(", ")}>

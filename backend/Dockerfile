@@ -1,4 +1,4 @@
-# Laurence D2C Founder Briefing Agent: FastAPI + Playwright backend
+# Prospect Briefs: FastAPI + Playwright backend
 #   docker build -t prospect-briefs-api backend/
 #   docker run --rm -p 8000:8000 prospect-briefs-api          (add --env-file backend/.env if you have one)
 FROM python:3.12-slim

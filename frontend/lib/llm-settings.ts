@@ -37,8 +37,8 @@ export const PROVIDERS: Record<ProviderId, { label: string; baseUrl: string; mod
   custom: { label: "Custom (OpenAI-compatible)", baseUrl: "", model: "" },
 };
 
-const STORAGE_KEY = "laurence.llm-settings.v1";
-const EVENT = "laurence:llm-settings";
+const STORAGE_KEY = "prospect-briefs.llm-settings.v1";
+const EVENT = "prospect-briefs:llm-settings";
 
 export const DEFAULT_SETTINGS: LlmSettings = {
   provider: "gemini",

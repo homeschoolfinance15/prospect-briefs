@@ -1,7 +1,7 @@
 # Prospect Briefs
 
-Pre-call research on e-commerce brands, built for **Laurence (YC W26)**, which bids ads on expected profit
-per click instead of ROAS (Amazon Sponsored Ads and DSP live, Meta in beta, Google next).
+Pre-call research on e-commerce brands: what they sell and at what margins, which ad platforms they're set up
+for, and how much they're advertising on Amazon, Meta and Google.
 
 Enter a website, or paste a list. A real browser visits the store and the public ad libraries; in about a
 minute per brand you get:
@@ -22,8 +22,8 @@ minute per brand you get:
 - **Tracking & measurement:** Meta pixel IDs and the events each one sent (PageView count and event IDs),
   first-party / server-side tracking endpoints, attribution tools, and every vendor the storefront contacts,
   including tags injected at runtime.
-- **An optional AI verdict** (free Gemini key): a fit score for Laurence, every vendor named and categorized,
-  and call prep with discovery questions, likely objections and back-of-envelope math.
+- **An optional AI brief** (free Gemini key): a summary, a martech maturity stage, every vendor named and
+  categorized, and call prep with discovery questions, likely objections and back-of-envelope math.
 
 Collected sections state only what was found (counts, IDs, URLs, arithmetic), never causes. AI claims are
 tagged **fact**, **math** or **hypothesis**. Anything that couldn't be collected is listed as a data gap.
@@ -53,7 +53,7 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-No configuration needed: briefs are saved as JSON in `backend/data/briefs/`. For the AI verdict, click
+No configuration needed: briefs are saved as JSON in `backend/data/briefs/`. For the AI brief, click
 **Add AI key** on the site and paste a free [Gemini key](https://aistudio.google.com/apikey); it stays in your
 browser and is sent only with a request. Optional settings live in `backend/.env` (see `backend/.env.example`):
 `MYSQL_URL` for MySQL / TiDB storage, `LLM_API_KEY` for a server-side key, `COLLECT_AD_ACTIVITY=false` to skip

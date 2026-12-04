@@ -23,7 +23,7 @@ DEFAULT_MODELS = {
     "api.groq.com": "llama-3.3-70b-versatile",
     "api.openai.com": "gpt-4o-mini",
 }
-PROMPT_VERSION = "2026-12-v3"
+PROMPT_VERSION = "2026-12-v4"
 
 MaturityStage = Literal["Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated"]
 STAGES: tuple[str, ...] = ("Stage 1: Scrappy", "Stage 2: Scaling / Margin Pain", "Stage 3: Quant / Sophisticated")
@@ -56,8 +56,6 @@ class PitchMath(BaseModel):
 
 class FounderBrief(BaseModel):
     executive_summary: str
-    laurence_fit_score: int = Field(ge=1, le=10)
-    laurence_fit_rationale: str
     martech_maturity_stage: MaturityStage
     discovered_tools_breakdown: list[DiscoveredTool] = Field(default_factory=list)
     unit_economics_and_margin_signals: list[str] = Field(default_factory=list)
@@ -65,18 +63,6 @@ class FounderBrief(BaseModel):
     discovery_questions_for_founders: list[str] = Field(default_factory=list)
     likely_sales_objections: list[str] = Field(default_factory=list)
     where_this_brief_might_be_wrong: list[str] = Field(default_factory=list)
-
-    @field_validator("laurence_fit_score", mode="before")
-    @classmethod
-    def _score(cls, v: Any) -> Any:
-        if isinstance(v, str):
-            m = re.search(r"\d+", v)
-            v = int(m.group()) if m else v
-        if isinstance(v, float):
-            v = round(v)
-        if isinstance(v, int):
-            return min(10, max(1, v))
-        return v
 
     @field_validator("martech_maturity_stage", mode="before")
     @classmethod
@@ -167,16 +153,11 @@ class AnalysisError(RuntimeError):
 # --------------------------------------------------------------------------- #
 # Prompt
 # --------------------------------------------------------------------------- #
-SYSTEM_PROMPT = """You prepare pre-call prospect briefs for Laurence (YC W26).
+SYSTEM_PROMPT = """You prepare pre-call prospect briefs on e-commerce brands.
 
-Laurence: an AI ad-buying platform for e-commerce brands. It bids on expected profit per click \
-(from product margin, conversion rate and CPC) instead of ROAS, and tracks profit and CAC across \
-channels. Live on Amazon Sponsored Ads and Amazon DSP, Meta Ads in beta, Google Ads in development. \
-Best-fit customers: CPG / D2C brands roughly $10M-$100M in revenue that buy paid media at scale and \
-leak margin through discounting, shipping subsidies and blended-ROAS decision making.
-
-Readers: Laurence's founders (an ex-Jump Trading quant researcher and an ex-Google/Facebook ML \
-engineer). They want figures, mechanisms and falsifiable claims, not adjectives.
+Readers: a team that sells AI ad buying to e-commerce brands, bidding on expected profit per click (from \
+product margin, conversion rate and CPC) instead of ROAS, across Amazon, Meta and Google. They want \
+figures, mechanisms and falsifiable claims, not adjectives.
 
 Hard rules:
 1. Use ONLY the JSON signals supplied (storefront crawl, public catalog, public ad libraries). Never invent \
@@ -184,7 +165,7 @@ revenue, ad spend, CAC, ROAS, margins, headcount, funding, people or quotes. Unk
 2. Start every list item with exactly one label: [Observed Fact] (present in the signals; cite the exact \
 figure and its field, e.g. "catalog.price_median = 31.96 USD"), [Derived Math] (arithmetic on observed \
 figures; show formula and inputs), or [Hypothesis] (an inference; say what would confirm or falsify it). \
-In executive_summary and laurence_fit_rationale, label each sentence the same way.
+In executive_summary, label each sentence the same way.
 3. No marketing language. Banned: leverage, unlock, synergy, game-changer, robust, cutting-edge, seamless, \
 empower, holistic, supercharge, revolutionize, best-in-class, world-class. Short declarative sentences.
 4. data_gaps and observability notes are real uncertainty. A tool missing from a storefront crawl is \
@@ -204,10 +185,6 @@ about strategy, testing cadence, scale or channel mix is a [Hypothesis]. Stats o
 meta.cards_parsed ads, not every active ad; say so when citing them.
 
 Field guidance:
-- laurence_fit_score (integer 1-10): 9-10 = clear ICP: real catalog scale, visible margin pressure and \
-paid-media measurement in place (ad pixels, server-side events, attribution); 6-8 = likely fit with \
-open questions; 3-5 = weak or unclear fit (very small store, little paid-media plumbing, or already \
-quant-mature in-house); 1-2 = not a fit or the store is not operating.
 - martech_maturity_stage, exactly one of: "Stage 1: Scrappy" (pixel-only, few tools, low ad volume); \
 "Stage 2: Scaling / Margin Pain" (several ad platforms, subscriptions/bundles/discounting, shipping \
 subsidy, pixel hygiene issues, at most one attribution tool); "Stage 3: Quant / Sophisticated" \
@@ -227,12 +204,11 @@ Monitoring / Performance, Infrastructure / CDN, Unknown. significance: <= 15 wor
 vendor's product does (e.g. "Email and SMS marketing platform"), with no claims about the brand; \
 "Unidentified" when vendor is Unknown.
 - back_of_envelope_pitch_math: assumptions are labeled; any revenue or spend figure not in the \
-signals must be an explicit [Hypothesis] range (for example the $10M-$100M ICP band) with a formula. \
+signals must be an explicit [Hypothesis] range with a formula. \
 estimated_opportunity_note states the formula and the resulting range.
 - Use ad_activity where it is present: Meta active-ad count, share of ads linking to Amazon vs the brand's \
 site, offer terms in ad copy (discounting in ads is a margin signal), new ads in the last 30 days, Google \
-ad formats and Shopping ads. Compare with the site's ad tags (e.g. a Meta pixel with 0 active Meta ads). \
-Laurence is live on Amazon, in beta on Meta and building Google, so these counts bear on fit.
+ad formats and Shopping ads. Compare with the site's ad tags (e.g. a Meta pixel with 0 active Meta ads).
 - unit_economics_and_margin_signals: 4-7 items on price points, discount depth, shipping threshold vs \
 median price, subscriptions/bundles, launch velocity, and what each implies for profit-per-order bidding.
 - discovery_questions_for_founders: exactly 3 questions for the brand's founder, each tied to a specific \
@@ -243,8 +219,6 @@ observed signal.
 Return ONE JSON object and nothing else, with exactly these keys:
 {
   "executive_summary": "string (4-6 labeled sentences)",
-  "laurence_fit_score": 1,
-  "laurence_fit_rationale": "string (labeled sentences)",
   "martech_maturity_stage": "Stage 2: Scaling / Margin Pain",
   "discovered_tools_breakdown": [{"tool_or_domain": "string", "vendor": "string", "category": "string", "significance": "string"}],
   "unit_economics_and_margin_signals": ["string"],

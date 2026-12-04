@@ -52,11 +52,10 @@ export function splitLabeled(text: string): { label: EvidenceLabel | null; text:
   return out.filter((s) => s.text || s.label);
 }
 
-export function fitLabel(score: number): string {
-  if (score >= 8) return "Strong fit";
-  if (score >= 6) return "Likely fit";
-  if (score >= 4) return "Weak fit";
-  return "Not a fit";
+/** "Stage 2: Scaling / Margin Pain" -> { n: 2, name: "Scaling / Margin Pain" }. */
+export function stageParts(stage: string | null | undefined): { n: number | null; name: string } {
+  const m = /^Stage (\d):\s*(.*)$/.exec(stage ?? "");
+  return m ? { n: Number(m[1]), name: m[2] } : { n: null, name: stage ?? "" };
 }
 
 /** "Tier 1: Shopify products.json" -> "Full catalog (products.json)" etc. */

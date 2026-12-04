@@ -128,10 +128,8 @@ export function Bullets({ items, empty = "Nothing reported." }: { items: string[
   );
 }
 
-export function FitBadge({ score }: { score: number | null | undefined }) {
-  if (score === null || score === undefined) return <Pill>No AI verdict</Pill>;
-  const tone: Tone = score >= 8 ? "good" : score >= 5 ? "warn" : "bad";
-  return <Pill tone={tone}>Fit {score}/10</Pill>;
+export function BriefBadge({ hasBrief }: { hasBrief: boolean }) {
+  return hasBrief ? <Pill tone="good">AI brief</Pill> : <Pill>No AI brief</Pill>;
 }
 
 export function Notice({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {

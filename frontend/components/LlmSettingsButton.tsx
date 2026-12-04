@@ -11,7 +11,7 @@ import {
   type ProviderId,
 } from "@/lib/llm-settings";
 
-export const OPEN_SETTINGS_EVENT = "laurence:open-llm-settings";
+export const OPEN_SETTINGS_EVENT = "prospect-briefs:open-llm-settings";
 
 export function openLlmSettings() {
   window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
@@ -107,7 +107,7 @@ export default function LlmSettingsButton() {
           }}
         >
           <div>
-            <h2 className="text-base font-semibold">AI key for verdicts</h2>
+            <h2 className="text-base font-semibold">AI key for briefs</h2>
             <p className="mt-1 text-xs leading-relaxed text-subtle">
               Only needed for the written brief. Data collection works without a key. The key stays in this
               browser (localStorage) and is sent to your backend only with a generate/analyze request. It is

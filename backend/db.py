@@ -2,7 +2,7 @@
 
 ``MYSQL_URL`` selects MySQL, e.g.::
 
-    mysql://user:pass@gateway01.us-east-1.prod.aws.tidbcloud.com:4000/laurence?ssl=true
+    mysql://user:pass@gateway01.us-east-1.prod.aws.tidbcloud.com:4000/prospect_briefs?ssl=true
     mysql://avnadmin:pass@mysql-xyz.aivencloud.com:12345/defaultdb?ssl-mode=REQUIRED
 
 Without it, records live in ``backend/data/briefs/<slug>.json`` so local runs work immediately.
@@ -101,7 +101,6 @@ def summarize(record: Record) -> Record:
     catalog = raw.get("catalog") or {}
     storefront = raw.get("storefront") or {}
     derived = raw.get("derived") or {}
-    fit = brief.get("laurence_fit_score")
     ads = raw.get("ad_activity") or {}
     meta = ads.get("meta") or {}
     google = ads.get("google") or {}
@@ -112,7 +111,6 @@ def summarize(record: Record) -> Record:
         "collection_mode": record.get("collection_mode"),
         "created_at": record.get("created_at"),
         "updated_at": record.get("updated_at"),
-        "fit_score": fit,
         "maturity_stage": brief.get("martech_maturity_stage"),
         "platform": storefront.get("platform"),
         "sku_count": catalog.get("sku_count"),
@@ -125,7 +123,7 @@ def summarize(record: Record) -> Record:
         "collector": raw.get("collector"),
         **ad_summary(meta.get("outcome"), meta.get("active_ads_reported"), meta.get("cards_parsed"),
                      google.get("status"), google.get("ad_count_text"), google.get("ad_count_max")),
-        "has_brief": fit is not None,
+        "has_brief": bool(brief.get("executive_summary")),
     }
 
 
@@ -186,7 +184,7 @@ class MySQLStore:
 
     SUMMARY_SQL = """
         SELECT slug, brand_name, domain, collection_mode, created_at, updated_at,
-          JSON_EXTRACT(brief_data, '$.laurence_fit_score') AS fit_score,
+          JSON_UNQUOTE(JSON_EXTRACT(brief_data, '$.executive_summary')) IS NOT NULL AS has_brief,
           JSON_UNQUOTE(JSON_EXTRACT(brief_data, '$.martech_maturity_stage')) AS maturity_stage,
           JSON_UNQUOTE(JSON_EXTRACT(raw_signals, '$.storefront.platform')) AS platform,
           JSON_EXTRACT(raw_signals, '$.catalog.sku_count') AS sku_count,
@@ -244,7 +242,6 @@ class MySQLStore:
             rows = cur.fetchall()
         out = []
         for r in rows:
-            fit = _json_or_none(r["fit_score"])
             out.append(
                 {
                     "slug": r["slug"],
@@ -253,7 +250,6 @@ class MySQLStore:
                     "collection_mode": r["collection_mode"],
                     "created_at": _iso(r["created_at"]),
                     "updated_at": _iso(r["updated_at"]),
-                    "fit_score": fit,
                     "maturity_stage": None if r["maturity_stage"] in (None, "null") else r["maturity_stage"],
                     "platform": None if r["platform"] in (None, "null") else r["platform"],
                     "sku_count": _json_or_none(r["sku_count"]),
@@ -266,7 +262,7 @@ class MySQLStore:
                     "collector": _nullish(r["collector"]),
                     **ad_summary(_nullish(r["meta_outcome"]), _json_or_none(r["meta_reported"]), _json_or_none(r["meta_parsed"]),
                                  _nullish(r["google_status"]), _nullish(r["google_text"]), _json_or_none(r["google_max"])),
-                    "has_brief": fit is not None,
+                    "has_brief": bool(r["has_brief"]),
                 }
             )
         return out

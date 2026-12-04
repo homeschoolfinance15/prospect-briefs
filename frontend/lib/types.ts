@@ -219,8 +219,6 @@ export interface RawSignals {
 
 export interface FounderBrief {
   executive_summary: string;
-  laurence_fit_score: number;
-  laurence_fit_rationale: string;
   martech_maturity_stage: string;
   discovered_tools_breakdown: { tool_or_domain: string; vendor?: string; category: string; significance: string }[];
   unit_economics_and_margin_signals: string[];
@@ -249,7 +247,6 @@ export interface BriefSummary {
   collection_mode: string | null;
   created_at: string | null;
   updated_at: string | null;
-  fit_score: number | null;
   maturity_stage: string | null;
   platform: string | null;
   sku_count: number | null;
@@ -275,5 +272,5 @@ export function vendorsOf(s: StorefrontSignals): VendorHit[] {
 }
 
 export function hasBrief(b: BriefRecord["brief_data"]): b is FounderBrief {
-  return !!b && typeof (b as FounderBrief).laurence_fit_score === "number";
+  return !!b && typeof (b as FounderBrief).executive_summary === "string";
 }

@@ -1,4 +1,4 @@
-"""FastAPI backend for the Laurence D2C Founder Briefing Agent.
+"""FastAPI backend for Prospect Briefs.
 
 Run:  uvicorn main:app --host 0.0.0.0 --port 8000 --loop asyncio
 
@@ -45,7 +45,7 @@ log = logging.getLogger("api")
 
 COLLECTION_MODE = os.getenv("COLLECTION_MODE", "api_live")
 
-app = FastAPI(title="Laurence D2C Founder Briefing Agent", version="1.0.0")
+app = FastAPI(title="Prospect Briefs", version="1.0.0")
 
 _origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 # Private Network Access lets an HTTPS page (e.g. the Vercel frontend) call this backend on localhost/LAN.
